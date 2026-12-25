@@ -11,6 +11,7 @@ public partial class MessageWindow : Window
     {
         InitializeComponent();
         ThemeManager.Attach(this);
+        AppSecurity.Attach(this);
         Title = title;
         MessageText.Text = message;
         OkButton.Content = okText;

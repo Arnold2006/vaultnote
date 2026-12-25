@@ -27,28 +27,20 @@ internal static class VaultCrypto
         return bytes;
     }
 
-    /// <summary>Udleder en 256-bit nøgle fra password med Argon2id.</summary>
-    public static byte[] DeriveKey(string password, byte[] salt, int memoryKiB, int iterations, int parallelism)
+    /// <summary>Udleder en 256-bit nøgle fra password-bytes (UTF-8) med Argon2id. Rører ikke password-bufferen.</summary>
+    public static byte[] DeriveKey(byte[] password, byte[] salt, int memoryKiB, int iterations, int parallelism)
     {
-        if (string.IsNullOrEmpty(password))
+        if (password is null || password.Length == 0)
             throw new VaultException("The password cannot be empty.");
 
-        var passwordBytes = Encoding.UTF8.GetBytes(password);
-        try
+        using var argon = new Argon2id(password)
         {
-            using var argon = new Argon2id(passwordBytes)
-            {
-                Salt = salt,
-                MemorySize = memoryKiB,
-                Iterations = iterations,
-                DegreeOfParallelism = parallelism,
-            };
-            return argon.GetBytes(KeySize);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(passwordBytes);
-        }
+            Salt = salt,
+            MemorySize = memoryKiB,
+            Iterations = iterations,
+            DegreeOfParallelism = parallelism,
+        };
+        return argon.GetBytes(KeySize);
     }
 
     /// <summary>Krypterer med AES-256-GCM. Returnerer nonce, ciphertext og auth-tag.</summary>

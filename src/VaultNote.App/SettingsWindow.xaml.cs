@@ -10,6 +10,7 @@ public partial class SettingsWindow : Window
 {
     private readonly VaultSession _session;
     private bool _loadingTheme;
+    private bool _loadingSecurity;
 
     private static readonly (string Label, int Seconds)[] AutoLockOptions =
     {
@@ -26,6 +27,7 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         ThemeManager.Attach(this);
+        AppSecurity.Attach(this);
         _session = session;
 
         _loadingTheme = true;
@@ -42,6 +44,12 @@ public partial class SettingsWindow : Window
                 break;
         }
         _loadingTheme = false;
+
+        _loadingSecurity = true;
+        ClearClipboardBox.IsChecked = _session.ClearClipboardAfterCopy;
+        HideFromCaptureBox.IsChecked = _session.HideFromScreenCapture;
+        SoftwareRenderingBox.IsChecked = _session.SoftwareRenderingOnly;
+        _loadingSecurity = false;
 
         foreach (var option in AutoLockOptions)
             AutoLockBox.Items.Add(option.Label);
@@ -80,6 +88,34 @@ public partial class SettingsWindow : Window
         ThemeMessage.Text = message;
         ThemeMessage.Foreground = ThemeManager.GetBrush(success ? "SuccessText" : "ErrorText");
         ThemeMessage.Visibility = Visibility.Visible;
+    }
+
+    // ---------------------------------------------------------------- security
+
+    private void Security_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSecurity || _session is null) return;
+        try
+        {
+            _session.ClearClipboardAfterCopy = ClearClipboardBox.IsChecked == true;
+            _session.HideFromScreenCapture = HideFromCaptureBox.IsChecked == true;
+            _session.SoftwareRenderingOnly = SoftwareRenderingBox.IsChecked == true;
+        }
+        catch (VaultException ex)
+        {
+            ShowSecurityMessage(ex.Message, success: false);
+            return;
+        }
+        AppSecurity.SetHideFromScreenCapture(_session.HideFromScreenCapture);
+        AppSecurity.ApplySoftwareRendering(_session.SoftwareRenderingOnly);
+        ShowSecurityMessage("Security settings are saved.", success: true);
+    }
+
+    private void ShowSecurityMessage(string message, bool success)
+    {
+        SecurityMessage.Text = message;
+        SecurityMessage.Foreground = ThemeManager.GetBrush(success ? "SuccessText" : "ErrorText");
+        SecurityMessage.Visibility = Visibility.Visible;
     }
 
     private void SaveAutoLock_Click(object sender, RoutedEventArgs e)
@@ -189,16 +225,17 @@ public partial class SettingsWindow : Window
 
     private void ChangeKey_Click(object sender, RoutedEventArgs e)
     {
-        var current = CurrentBox.Password;
-        var next = NewBox.Password;
-        var confirm = ConfirmBox.Password;
+        // Kodeordene læses som bytes direkte fra SecureString (ingen string) og låses/nulstilles straks efter.
+        using var current = new LockedBuffer(SecureInput.ReadPassword(CurrentBox));
+        using var next = new LockedBuffer(SecureInput.ReadPassword(NewBox));
+        using var confirm = new LockedBuffer(SecureInput.ReadPassword(ConfirmBox));
 
-        if (next.Length < VaultSession.MinPasswordLength)
+        if (SecureInput.CharacterCount(next.Bytes) < VaultSession.MinPasswordLength)
         {
             ShowMessage($"The new password must be at least {VaultSession.MinPasswordLength} characters.", success: false);
             return;
         }
-        if (next != confirm)
+        if (!SecureInput.FixedTimeEquals(next.Bytes, confirm.Bytes))
         {
             ShowMessage("The two new passwords do not match.", success: false);
             return;
@@ -206,7 +243,7 @@ public partial class SettingsWindow : Window
 
         try
         {
-            _session.ChangePassword(current, next);
+            _session.ChangePassword(current.Bytes, next.Bytes);
             CurrentBox.Clear();
             NewBox.Clear();
             ConfirmBox.Clear();

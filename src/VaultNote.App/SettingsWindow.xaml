@@ -1,9 +1,10 @@
 <Window x:Class="VaultNote.App.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Settings" Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        Title="Settings" Width="440" MaxHeight="840" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBg}" Foreground="{DynamicResource TextPrimary}"
         FontFamily="Segoe UI" FontSize="14" Icon="Assets/vaultnote.ico">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="24">
         <TextBlock Text="Theme" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
         <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"
@@ -12,6 +13,21 @@
         <RadioButton x:Name="ThemeLight" Content="Light" GroupName="Theme" Margin="0,8,0,0" Checked="Theme_Checked"/>
         <RadioButton x:Name="ThemeDark" Content="Dark" GroupName="Theme" Margin="0,8,0,0" Checked="Theme_Checked"/>
         <TextBlock x:Name="ThemeMessage" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+        <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,22,0,0"/>
+
+        <TextBlock Text="Security" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,20,0,0"/>
+        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"
+                   Text="Extra protection while the app runs. These options are saved in the vault."/>
+        <CheckBox x:Name="ClearClipboardBox" Content="Clear clipboard after copy (30 seconds)" Margin="0,12,0,0"
+                  Checked="Security_Changed" Unchecked="Security_Changed"/>
+        <CheckBox x:Name="HideFromCaptureBox" Content="Hide window from screen capture" Margin="0,8,0,0"
+                  Checked="Security_Changed" Unchecked="Security_Changed"/>
+        <CheckBox x:Name="SoftwareRenderingBox" Content="Software rendering only" Margin="0,8,0,0"
+                  Checked="Security_Changed" Unchecked="Security_Changed"/>
+        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFaint}" FontSize="12"
+                   Text="Software rendering keeps images and text off the GPU. Turn it off if drawing is very slow."/>
+        <TextBlock x:Name="SecurityMessage" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
 
         <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,22,0,0"/>
 
@@ -46,4 +62,5 @@
                 Margin="0,14,0,0" HorizontalAlignment="Left"/>
         <Button Content="Close" Click="Close_Click" Margin="0,16,0,0" HorizontalAlignment="Right"/>
     </StackPanel>
+    </ScrollViewer>
 </Window>

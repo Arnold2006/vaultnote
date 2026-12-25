@@ -3,7 +3,7 @@
 
   <Package Name="VaultNote"
            Manufacturer="Ole"
-           Version="1.3.1"
+           Version="1.4.0"
            UpgradeCode="6B1C0E9A-4F2D-4C7B-9E3A-2D8F5A1C7B44"
            Scope="perMachine"
            InstallerVersion="500"
@@ -25,7 +25,7 @@
       <Directory Id="INSTALLFOLDER" Name="VaultNote">
         <Files Include="$(var.AppPublishDir)\**" />
         <!-- Stien til boksens mappe gemmes i HKLM, så appen (uden administratorrettigheder) kan læse den.
-             Appen skriver aldrig i registreringsdatabasen. -->
+             Appen skriver kun den ene WER-ekskludering i HKCU (via WerAddExcludedApplication). -->
         <Component Id="VaultPathRegistry" Guid="C4D6E2F3-8A5B-4C1D-9E7F-2A3B4C5D6E7F">
           <RegistryValue Root="HKLM" Key="SOFTWARE\VaultNote" Name="VaultPath" Type="string" Value="[VAULTDIR]" KeyPath="yes" />
         </Component>

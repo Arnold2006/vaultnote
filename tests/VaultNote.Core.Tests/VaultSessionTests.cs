@@ -28,6 +28,8 @@ public class VaultSessionTests
     private const string Password = "RigtigKode123!";
     private const string NewPassword = "NyKode456#";
 
+    private static byte[] Pw(string value) => Encoding.UTF8.GetBytes(value);
+
     private static byte[] Concat(params byte[][] parts)
     {
         var result = new byte[parts.Sum(p => p.Length)];
@@ -62,7 +64,7 @@ public class VaultSessionTests
     public void Create_MakesVaultWithOnlyOpaqueFiles()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
 
         Assert.True(VaultSession.VaultExists(t.VaultDir));
         Assert.Empty(s.GetEntries());
@@ -76,30 +78,30 @@ public class VaultSessionTests
     public void Create_RejectsExistingVault_ShortPassword_AndEmptyDir()
     {
         using var t = new TempVault();
-        using (VaultSession.Create(t.VaultDir, Password)) { }
+        using (VaultSession.Create(t.VaultDir, Pw(Password))) { }
 
-        Assert.Throws<VaultException>(() => VaultSession.Create(t.VaultDir, Password));
-        Assert.Throws<VaultException>(() => VaultSession.Create(Path.Combine(t.Dir, "v2"), "kort"));
-        Assert.Throws<VaultException>(() => VaultSession.Create(Path.Combine(t.Dir, "v3"), ""));
-        Assert.Throws<VaultException>(() => VaultSession.Create("", Password));
+        Assert.Throws<VaultException>(() => VaultSession.Create(t.VaultDir, Pw(Password)));
+        Assert.Throws<VaultException>(() => VaultSession.Create(Path.Combine(t.Dir, "v2"), Pw("kort")));
+        Assert.Throws<VaultException>(() => VaultSession.Create(Path.Combine(t.Dir, "v3"), Pw("")));
+        Assert.Throws<VaultException>(() => VaultSession.Create("", Pw(Password)));
     }
 
     [Fact]
     public void Unlock_WithCorrectPassword_Works_WrongPasswordFails()
     {
         using var t = new TempVault();
-        using (var s = VaultSession.Create(t.VaultDir, Password))
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
         {
             s.CreateFolder(null, "Billeder");
         }
 
         var metaBefore = File.ReadAllBytes(Path.Combine(t.VaultDir, VaultSession.MetaFileName));
 
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, "ForkertKode123"));
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, ""));
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw("ForkertKode123")));
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw("")));
         Assert.Equal(metaBefore, File.ReadAllBytes(Path.Combine(t.VaultDir, VaultSession.MetaFileName)));
 
-        using var s2 = VaultSession.Unlock(t.VaultDir, Password);
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
         var entry = Assert.Single(s2.GetEntries());
         Assert.Equal("Billeder", entry.Name);
         Assert.True(entry.IsFolder);
@@ -109,7 +111,7 @@ public class VaultSessionTests
     public void Import_Read_Roundtrip_AllKinds()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
 
         var txt = Encoding.UTF8.GetBytes("Hej Ole – æøå og emoji 📷");
         var pdf = new byte[] { 0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x37 };
@@ -151,7 +153,7 @@ public class VaultSessionTests
     public void Import_EmptyFile_Works()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var e = s.ImportFile(null, "tom.txt", Array.Empty<byte>());
         Assert.Equal(0, e.Size);
         Assert.Empty(s.ReadFile(e.Id));
@@ -161,7 +163,7 @@ public class VaultSessionTests
     public void Encryption_UsesRandomNoncePerFile()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var data = Encoding.UTF8.GetBytes("Samme indhold hver gang");
 
         var a = s.ImportFile(null, "a.txt", data);
@@ -188,7 +190,7 @@ public class VaultSessionTests
     public void TamperedObject_IsRejected()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var e = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("Hemmeligt indhold"));
         var path = Path.Combine(t.VaultDir, VaultSession.ObjectsDirName, e.ObjectId + ".bin");
 
@@ -211,7 +213,7 @@ public class VaultSessionTests
     public void SwappedObjectFiles_AreRejected_BecauseOfAssociatedData()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var a = s.ImportFile(null, "a.txt", Encoding.UTF8.GetBytes("Første fil"));
         var b = s.ImportFile(null, "b.txt", Encoding.UTF8.GetBytes("Anden fil"));
 
@@ -235,7 +237,7 @@ public class VaultSessionTests
     public void TamperedMetadata_IsRejected()
     {
         using var t = new TempVault();
-        using (var s = VaultSession.Create(t.VaultDir, Password))
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
         {
             s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("Hej"));
         }
@@ -244,18 +246,18 @@ public class VaultSessionTests
         bytes[^5] ^= 0x01;
         File.WriteAllBytes(metaPath, bytes);
 
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Password));
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
 
         // Trunkeret header afvises.
         File.WriteAllBytes(metaPath, new byte[10]);
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Password));
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
     }
 
     [Fact]
     public void Folders_Nested_And_RecursiveDelete()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
 
         var root = s.CreateFolder(null, "Kunder");
         var sub = s.CreateFolder(root.Id, "Jensen");
@@ -289,7 +291,7 @@ public class VaultSessionTests
     public void Names_AreValidated_AndDuplicatesRejected()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
 
         s.CreateFolder(null, "Mappe");
         s.ImportFile(null, "note.txt", new byte[] { 1 });
@@ -320,7 +322,7 @@ public class VaultSessionTests
     public void TooLargeFile_IsRejected_WithoutLeavingData()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
 
         var tooBig = new byte[VaultSession.MaxPlaintextBytes + 1];
         var ex = Assert.Throws<VaultException>(() => s.ImportFile(null, "stor.bin", tooBig));
@@ -346,7 +348,7 @@ public class VaultSessionTests
     public void Export_WritesPlaintextCopy_ToChosenPath()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var data = RandomNumberGenerator.GetBytes(10000);
         var e = s.ImportFile(null, "billede.jpg", data);
 
@@ -371,7 +373,7 @@ public class VaultSessionTests
     {
         using var t = new TempVault();
         string id;
-        using (var s = VaultSession.Create(t.VaultDir, Password))
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
         {
             var e = s.ImportFile(null, "kladde.txt", Encoding.UTF8.GetBytes("første"));
             id = e.Id;
@@ -387,7 +389,7 @@ public class VaultSessionTests
             Assert.Throws<VaultException>(() => s.RenameEntry(id, "ugyldig/navn"));
         }
 
-        using (var s = VaultSession.Unlock(t.VaultDir, Password))
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
         {
             var e = s.FindEntry(id)!;
             Assert.Equal("endelig.pdf", e.Name);
@@ -404,7 +406,7 @@ public class VaultSessionTests
         var jpgData = RandomNumberGenerator.GetBytes(5000);
         string[] oldObjects;
 
-        using (var s = VaultSession.Create(t.VaultDir, Password))
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
         {
             s.AutoLockSeconds = 60;
             folderId = s.CreateFolder(null, "Foto").Id;
@@ -414,11 +416,11 @@ public class VaultSessionTests
             Assert.Equal(2, oldObjects.Length);
 
             // Forkert nuværende kodeord ændrer intet.
-            Assert.Throws<VaultException>(() => s.ChangePassword("ForkertKode123", NewPassword));
-            Assert.Throws<VaultException>(() => s.ChangePassword(Password, "kort"));
+            Assert.Throws<VaultException>(() => s.ChangePassword(Pw("ForkertKode123"), Pw(NewPassword)));
+            Assert.Throws<VaultException>(() => s.ChangePassword(Pw(Password), Pw("kort")));
             Assert.Equal(oldObjects, ObjectFiles(t.VaultDir));
 
-            s.ChangePassword(Password, NewPassword);
+            s.ChangePassword(Pw(Password), Pw(NewPassword));
 
             // Alle objektfiler er nye, og de gamle er væk.
             var newObjects = ObjectFiles(t.VaultDir);
@@ -432,8 +434,8 @@ public class VaultSessionTests
         }
 
         // Gammelt kodeord virker ikke. Nyt virker, og alt er der.
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Password));
-        using (var s = VaultSession.Unlock(t.VaultDir, NewPassword))
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(NewPassword)))
         {
             Assert.Equal(60, s.AutoLockSeconds);
             var entries = s.GetEntries();
@@ -445,11 +447,11 @@ public class VaultSessionTests
         }
 
         // Skift tilbage igen virker også.
-        using (var s = VaultSession.Unlock(t.VaultDir, NewPassword))
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(NewPassword)))
         {
-            s.ChangePassword(NewPassword, Password);
+            s.ChangePassword(Pw(NewPassword), Pw(Password));
         }
-        using (var s = VaultSession.Unlock(t.VaultDir, Password))
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
         {
             Assert.Equal("hemmelig tekst", Encoding.UTF8.GetString(s.ReadFile(txtId)));
         }
@@ -459,7 +461,7 @@ public class VaultSessionTests
     public void AutoLockSetting_IsEncryptedAndPersisted()
     {
         using var t = new TempVault();
-        using (var s = VaultSession.Create(t.VaultDir, Password, autoLockSeconds: 180))
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password), autoLockSeconds: 180))
         {
             Assert.Equal(180, s.AutoLockSeconds);
             s.AutoLockSeconds = 30;
@@ -472,7 +474,7 @@ public class VaultSessionTests
 
         Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("autoLock")));
 
-        using (var s = VaultSession.Unlock(t.VaultDir, Password))
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
         {
             Assert.Equal(30, s.AutoLockSeconds);
         }
@@ -482,7 +484,7 @@ public class VaultSessionTests
     public void ThemeSetting_IsEncryptedAndPersisted()
     {
         using var t = new TempVault();
-        using (var s = VaultSession.Create(t.VaultDir, Password))
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
         {
             Assert.Equal("system", s.Theme);
             s.Theme = "dark";
@@ -498,7 +500,7 @@ public class VaultSessionTests
         Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("dark")));
         Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("theme")));
 
-        using (var s = VaultSession.Unlock(t.VaultDir, Password))
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
         {
             Assert.Equal("dark", s.Theme);
         }
@@ -508,18 +510,22 @@ public class VaultSessionTests
     public void Lock_ClearsKeyAndPlaintext_AndBlocksAccess()
     {
         using var t = new TempVault();
-        var s = VaultSession.Create(t.VaultDir, Password);
+        var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var e = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("meget hemmeligt"));
 
-        var keyBuffer = s.MasterKeyBufferForTests!;
-        Assert.Equal(32, keyBuffer.Length);
+        var keyBuffer = s.ProtectedKeyBufferForTests!;
+        Assert.Equal(0, keyBuffer.Length % MemoryProtection.BlockSize);
         Assert.Contains(keyBuffer, b => b != 0);
+        // Den beskyttede buffer kan dekrypteres igen til den 32-byte nøgle, mens boksen er åben.
+        var plainKey = MemoryProtection.UnprotectInMemory(keyBuffer);
+        Assert.Equal(32, plainKey.Length);
+        CryptographicOperations.ZeroMemory(plainKey);
 
         s.Lock();
 
         // Nøglen er nulstillet i hukommelsen.
         Assert.All(keyBuffer, b => Assert.Equal(0, b));
-        Assert.Null(s.MasterKeyBufferForTests);
+        Assert.Null(s.ProtectedKeyBufferForTests);
         Assert.True(s.IsLocked);
 
         // Alle handlinger afvises efter lås.
@@ -529,7 +535,7 @@ public class VaultSessionTests
         Assert.Throws<VaultException>(() => s.UpdateText(e.Id, "x"));
         Assert.Throws<VaultException>(() => s.CreateFolder(null, "x"));
         Assert.Throws<VaultException>(() => s.DeleteEntry(e.Id));
-        Assert.Throws<VaultException>(() => s.ChangePassword(Password, NewPassword));
+        Assert.Throws<VaultException>(() => s.ChangePassword(Pw(Password), Pw(NewPassword)));
         Assert.Throws<VaultException>(() => s.ExportFile(e.Id, Path.Combine(t.Dir, "x.txt")));
         Assert.Throws<VaultException>(() => { var _ = s.AutoLockSeconds; });
         Assert.Throws<VaultException>(() => s.AutoLockSeconds = 60);
@@ -541,7 +547,7 @@ public class VaultSessionTests
         s.Dispose();
 
         // Boksen kan åbnes igen, og intet er gået tabt.
-        using var s2 = VaultSession.Unlock(t.VaultDir, Password);
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
         Assert.Equal("meget hemmeligt", Encoding.UTF8.GetString(s2.ReadFile(e.Id)));
     }
 
@@ -549,7 +555,7 @@ public class VaultSessionTests
     public void MoveEntry_MovesBetweenFolders_AndRejectsInvalidTargets()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var a = s.CreateFolder(null, "A");
         var b = s.CreateFolder(null, "B");
         var sub = s.CreateFolder(a.Id, "Under");
@@ -601,7 +607,7 @@ public class VaultSessionTests
         Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("note.txt")));
         Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("Under")));
         s.Lock();
-        using var s2 = VaultSession.Unlock(t.VaultDir, Password);
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
         Assert.Null(s2.FindEntry(file.Id)!.ParentId);
         Assert.Equal(b.Id, s2.FindEntry(sub.Id)!.ParentId);
         Assert.Equal(b.Id, s2.FindEntry(a.Id)!.ParentId);
@@ -612,7 +618,7 @@ public class VaultSessionTests
     public void MoveVault_MovesEncryptedVault_AndSessionKeepsWorking()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var folder = s.CreateFolder(null, "Foto");
         var txt = s.ImportFile(folder.Id, "note.txt", Encoding.UTF8.GetBytes("hemmelig tekst"));
         var jpgData = RandomNumberGenerator.GetBytes(4000);
@@ -642,8 +648,8 @@ public class VaultSessionTests
         s.Lock();
 
         // Boksen kan låses op på den nye sti med samme kodeord, og den gamle sti er tom.
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Password));
-        using (var s2 = VaultSession.Unlock(newDir, Password))
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        using (var s2 = VaultSession.Unlock(newDir, Pw(Password)))
         {
             Assert.Equal(4, s2.GetEntries().Count);
             Assert.Equal("hemmelig tekst", Encoding.UTF8.GetString(s2.ReadFile(txt.Id)));
@@ -656,7 +662,7 @@ public class VaultSessionTests
     public void MoveVault_RejectsNonEmptyTarget_AndLeavesVaultUntouched()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var txt = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("bliv her"));
 
         var busy = Path.Combine(t.Dir, "fyldt");
@@ -676,7 +682,7 @@ public class VaultSessionTests
 
         // En mappe med en anden boks i er også "ikke tom".
         var other = Path.Combine(t.Dir, "anden-boks");
-        using (VaultSession.Unlock(t.VaultDir, Password)) { }
+        using (VaultSession.Unlock(t.VaultDir, Pw(Password))) { }
         Directory.CreateDirectory(other);
         File.WriteAllBytes(Path.Combine(other, VaultSession.MetaFileName), new byte[] { 1, 2, 3 });
         Assert.Throws<VaultException>(() => s.MoveVaultTo(other));
@@ -694,7 +700,7 @@ public class VaultSessionTests
     public void MoveVault_EmptyVault_And_ExistingEmptyTarget_Work()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
 
         // En tom boks med en tom målmappe, der allerede findes.
         var target = Path.Combine(t.Dir, "tom");
@@ -708,7 +714,7 @@ public class VaultSessionTests
 
         var e = s.ImportFile(null, "a.txt", Encoding.UTF8.GetBytes("efter"));
         s.Lock();
-        using var s2 = VaultSession.Unlock(target, Password);
+        using var s2 = VaultSession.Unlock(target, Pw(Password));
         Assert.Equal("efter", Encoding.UTF8.GetString(s2.ReadFile(e.Id)));
     }
 
@@ -716,7 +722,7 @@ public class VaultSessionTests
     public void TamperedKdfParameters_AreRejected_WithoutRunningArgon2()
     {
         using var t = new TempVault();
-        using (var s = VaultSession.Create(t.VaultDir, Password)) { s.ImportFile(null, "a.txt", new byte[] { 1 }); }
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password))) { s.ImportFile(null, "a.txt", new byte[] { 1 }); }
         var metaPath = Path.Combine(t.VaultDir, VaultSession.MetaFileName);
         var original = File.ReadAllBytes(metaPath);
 
@@ -732,23 +738,23 @@ public class VaultSessionTests
         var huge = (byte[])original.Clone();
         Patch(huge, memoryOffset, int.MaxValue);
         File.WriteAllBytes(metaPath, huge);
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Password));
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
 
         // For mange iterationer afvises også.
         var many = (byte[])original.Clone();
         Patch(many, iterationsOffset, 100000);
         File.WriteAllBytes(metaPath, many);
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Password));
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
 
         // Ugyldig parallelitet afvises.
         var par = (byte[])original.Clone();
         Patch(par, parallelismOffset, 0);
         File.WriteAllBytes(metaPath, par);
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Password));
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
 
         // Den oprindelige header virker stadig.
         File.WriteAllBytes(metaPath, original);
-        using (var s2 = VaultSession.Unlock(t.VaultDir, Password))
+        using (var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password)))
         {
             Assert.Single(s2.GetEntries());
         }
@@ -758,7 +764,7 @@ public class VaultSessionTests
     public void MetadataSave_UsesFreshNonce_EveryTime()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var metaPath = Path.Combine(t.VaultDir, VaultSession.MetaFileName);
 
         s.AutoLockSeconds = 60;
@@ -781,13 +787,13 @@ public class VaultSessionTests
     public void ReKey_UsesNewKeyAndFreshNonces_ForEveryObject()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var data = Encoding.UTF8.GetBytes("samme indhold før og efter re-key");
         var e = s.ImportFile(null, "note.txt", data);
         var objects = Path.Combine(t.VaultDir, VaultSession.ObjectsDirName);
         var before = File.ReadAllBytes(Path.Combine(objects, e.ObjectId + ".bin"));
 
-        s.ChangePassword(Password, NewPassword);
+        s.ChangePassword(Pw(Password), Pw(NewPassword));
 
         var afterEntry = s.FindEntry(e.Id)!;
         var after = File.ReadAllBytes(Path.Combine(objects, afterEntry.ObjectId + ".bin"));
@@ -802,7 +808,7 @@ public class VaultSessionTests
     public void Export_ToLockedDestination_FailsSafely_WithoutDamagingExistingFile()
     {
         using var t = new TempVault();
-        using var s = VaultSession.Create(t.VaultDir, Password);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
         var e = s.ImportFile(null, "hemmelig.txt", Encoding.UTF8.GetBytes("hemmeligt indhold"));
 
         var dest = Path.Combine(t.Dir, "laast.txt");
@@ -819,13 +825,82 @@ public class VaultSessionTests
     }
 
     [Fact]
+    public void MemoryProtection_ProtectsAndUnprotects_InMemory()
+    {
+        var data = Encoding.UTF8.GetBytes("hemmelig klartekst i hukommelsen");
+        var original = (byte[])data.Clone();
+
+        var protectedData = MemoryProtection.ProtectInMemory(data);
+        Assert.NotEqual(data, protectedData);
+        Assert.Equal(0, protectedData.Length % MemoryProtection.BlockSize);
+        // Klarteksten kan ikke findes direkte i den beskyttede buffer.
+        Assert.True(protectedData.AsSpan().IndexOf(original) < 0);
+
+        var roundtrip = MemoryProtection.UnprotectInMemory(protectedData);
+        Assert.Equal(original, roundtrip);
+        CryptographicOperations.ZeroMemory(roundtrip);
+        CryptographicOperations.ZeroMemory(original);
+
+        // Forkert længde afvises.
+        Assert.Throws<CryptographicException>(() => MemoryProtection.UnprotectInMemory(new byte[] { 1, 2, 3 }));
+
+        // LockedBuffer nulstiller indholdet og frigiver låsen ved Dispose (VirtualLock kan afvises uden fejl).
+        var copy = Encoding.UTF8.GetBytes("aktiv klartekst");
+        var locked = new LockedBuffer(copy);
+        _ = locked.IsVirtualLocked;
+        locked.Dispose();
+        Assert.All(copy, b => Assert.Equal(0, b));
+        Assert.All(locked.Bytes, b => Assert.Equal(0, b));
+    }
+
+    [Fact]
+    public void SecuritySettings_DefaultOn_AreEncryptedPersisted_AndSurviveReKey()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            Assert.True(s.ClearClipboardAfterCopy);
+            Assert.True(s.HideFromScreenCapture);
+            Assert.True(s.SoftwareRenderingOnly);
+
+            s.Theme = "dark";
+            s.ClearClipboardAfterCopy = false;
+            s.HideFromScreenCapture = false;
+            s.SoftwareRenderingOnly = false;
+            Assert.False(s.ClearClipboardAfterCopy);
+            Assert.False(s.HideFromScreenCapture);
+            Assert.False(s.SoftwareRenderingOnly);
+
+            // Re-key må ikke tabe tema eller sikkerhedsindstillinger.
+            s.ChangePassword(Pw(Password), Pw(NewPassword));
+            Assert.Equal("dark", s.Theme);
+            Assert.False(s.ClearClipboardAfterCopy);
+            Assert.False(s.HideFromScreenCapture);
+            Assert.False(s.SoftwareRenderingOnly);
+        }
+
+        Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("clearClipboardAfterCopy")));
+        Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("hideFromScreenCapture")));
+        Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("softwareRenderingOnly")));
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(NewPassword)))
+        {
+            Assert.Equal("dark", s.Theme);
+            Assert.False(s.ClearClipboardAfterCopy);
+            Assert.False(s.HideFromScreenCapture);
+            Assert.False(s.SoftwareRenderingOnly);
+        }
+    }
+
+    [Fact]
     public void Dispose_LocksVault()
     {
         using var t = new TempVault();
-        var s = VaultSession.Create(t.VaultDir, Password);
-        var keyBuffer = s.MasterKeyBufferForTests!;
+        var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var keyBuffer = s.ProtectedKeyBufferForTests!;
         s.Dispose();
         Assert.True(s.IsLocked);
         Assert.All(keyBuffer, b => Assert.Equal(0, b));
+        Assert.Null(s.ProtectedKeyBufferForTests);
     }
 }

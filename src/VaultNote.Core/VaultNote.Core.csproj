@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- Samme version som appen og MSI'en. Filversionen på VaultNote.Core.dll skal stige ved hver release,
          ellers erstatter Windows Installer ikke en gammel DLL under en opgradering. -->
-    <Version>1.3.1</Version>
+    <Version>1.4.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

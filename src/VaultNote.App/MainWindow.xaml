@@ -122,7 +122,16 @@
                                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                      Background="{DynamicResource EditorBg}" Foreground="{DynamicResource TextPrimary}"
                                      CaretBrush="{DynamicResource TextPrimary}" SelectionBrush="{DynamicResource SelectionBg}"
-                                     TextChanged="EditorBox_TextChanged" PreviewKeyDown="EditorBox_PreviewKeyDown"/>
+                                     TextChanged="EditorBox_TextChanged" PreviewKeyDown="EditorBox_PreviewKeyDown">
+                                <TextBox.ContextMenu>
+                                    <ContextMenu Background="{DynamicResource MenuPopupBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="4">
+                                        <MenuItem Header="Cu_t" InputGestureText="Ctrl+X" Click="EditorCut_Click"/>
+                                        <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Click="EditorCopy_Click"/>
+                                        <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Click="EditorPaste_Click"/>
+                                        <MenuItem Header="Select _all" InputGestureText="Ctrl+A" Click="EditorSelectAll_Click"/>
+                                    </ContextMenu>
+                                </TextBox.ContextMenu>
+                            </TextBox>
                         </Grid>
 
                         <!-- Image viewer with zoom (all decoding in memory) -->

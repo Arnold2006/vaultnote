@@ -14,7 +14,7 @@
         </StackPanel>
 
         <TextBlock Margin="0,18,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" LineHeight="21"
-                   Text="VaultNote is a private, encrypted space for your notes and documents. It keeps text files, PDF files and images (jpg and png) inside one folder, the vault folder. All file contents, file names and folder names are encrypted with AES-256, and the key is derived from your password with Argon2id. The key is never saved to disk, and it is cleared from memory when the vault locks. The app works only inside the vault folder. It does not use the network, it writes no logs, and it does not read or write anything outside the vault folder, except the files you choose to import or export yourself."/>
+                   Text="VaultNote is a private, encrypted space for your notes and documents. It keeps text files, PDF files and images (jpg and png) inside one folder, the vault folder. All file contents, file names and folder names are encrypted with AES-256, and the key is derived from your password with Argon2id. The key is never saved to disk, and it is cleared from memory when the vault locks. While the app runs, it also protects its content in memory against the page file and crash dumps, keeps copied text out of the clipboard history, and hides its windows from screen capture. The app works only inside the vault folder. It does not use the network, it writes no logs, and it does not read or write anything outside the vault folder, except the files you choose to import or export yourself."/>
 
         <Button Content="Close" IsDefault="True" IsCancel="True" Click="Close_Click"
                 Margin="0,20,0,0" HorizontalAlignment="Right" Style="{StaticResource PrimaryButton}"/>

@@ -29,6 +29,8 @@ public partial class MainWindow : Window
     private int _viewToken;
     private DateTime _lastActivity;
     private readonly DispatcherTimer _autoLockTimer;
+    private readonly DispatcherTimer _clipboardTimer;
+    private byte[]? _clipboardHash;
     private readonly List<BitmapImage> _pdfPages = new();
 
     // Zoom i viserne. 1.0 = 100 % (billedets eller PDF-sidens pixler).
@@ -52,6 +54,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ThemeManager.Attach(this);
+        AppSecurity.Attach(this);
 
         // Følg Windows-temaet live, når brugeren skifter tema i Windows.
         SourceInitialized += (_, _) =>
@@ -65,6 +68,10 @@ public partial class MainWindow : Window
         _autoLockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _autoLockTimer.Tick += AutoLockTimer_Tick;
         _autoLockTimer.Start();
+
+        // Rydder kopieret tekst efter 30 sekunder, hvis clipboarden stadig indeholder den.
+        _clipboardTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _clipboardTimer.Tick += ClipboardTimer_Tick;
 
         AddHandler(PreviewMouseDownEvent, new MouseButtonEventHandler(Activity_Mouse), true);
         AddHandler(PreviewMouseWheelEvent, new MouseWheelEventHandler(Activity_Mouse), true);
@@ -189,6 +196,8 @@ public partial class MainWindow : Window
         LockPanel.Visibility = Visibility.Visible;
         MenuSettings.IsEnabled = false;
         MenuTheme.IsEnabled = false;
+        // Låseskærmen er altid skjult for skærmoptagelse, uanset indstillingen.
+        AppSecurity.SetHideFromScreenCapture(true);
 
         LockPasswordBox.Clear();
         LockConfirmBox.Clear();
@@ -306,22 +315,24 @@ public partial class MainWindow : Window
 
     private void LockButton_Click(object sender, RoutedEventArgs e)
     {
-        var password = LockPasswordBox.Password;
+        // Kodeordet læses som bytes direkte fra SecureString (ingen string) og låses/nulstilles straks efter.
+        using var password = new LockedBuffer(SecureInput.ReadPassword(LockPasswordBox));
         if (_createMode)
         {
-            if (password.Length < VaultSession.MinPasswordLength)
+            if (SecureInput.CharacterCount(password.Bytes) < VaultSession.MinPasswordLength)
             {
                 ShowLockError($"The password must be at least {VaultSession.MinPasswordLength} characters.");
                 return;
             }
-            if (password != LockConfirmBox.Password)
+            using var confirm = new LockedBuffer(SecureInput.ReadPassword(LockConfirmBox));
+            if (!SecureInput.FixedTimeEquals(password.Bytes, confirm.Bytes))
             {
                 ShowLockError("The two passwords do not match.");
                 return;
             }
             try
             {
-                _session = VaultSession.Create(App.VaultPath, password);
+                _session = VaultSession.Create(App.VaultPath, password.Bytes);
             }
             catch (VaultException ex)
             {
@@ -333,7 +344,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                _session = VaultSession.Unlock(App.VaultPath, password);
+                _session = VaultSession.Unlock(App.VaultPath, password.Bytes);
             }
             catch (VaultException ex)
             {
@@ -360,6 +371,8 @@ public partial class MainWindow : Window
         MenuSettings.IsEnabled = true;
         MenuTheme.IsEnabled = true;
         SyncThemeFromSession();
+        AppSecurity.SetHideFromScreenCapture(_session?.HideFromScreenCapture ?? true);
+        AppSecurity.ApplySoftwareRendering(_session?.SoftwareRenderingOnly ?? true);
 
         RefreshFolderTree(null);
         CloseViewer();
@@ -374,6 +387,8 @@ public partial class MainWindow : Window
 
         // Gem eventuelle ændringer i editoren, før alt slettes fra hukommelsen.
         SaveCurrentTextIfDirty();
+        // Ryd clipboarden med det samme, hvis den stadig indeholder vores kopierede tekst.
+        ClearOwnClipboard();
 
         _viewToken++;
         CloseViewer();
@@ -413,6 +428,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            ClearOwnClipboard();
             _session?.Dispose();
             _session = null;
             _autoLockTimer.Stop();
@@ -917,6 +933,87 @@ public partial class MainWindow : Window
             Save_Click(sender, e);
             e.Handled = true;
         }
+        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            CopySelectedText();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.X && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            CutSelectedText();
+            e.Handled = true;
+        }
+    }
+
+    // ---------------------------------------------------------------- clipboard
+
+    private void CopySelectedText()
+    {
+        var text = EditorBox.SelectedText;
+        if (string.IsNullOrEmpty(text)) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (!ClipboardService.CopyText(hwnd, text))
+        {
+            ShowError("The text could not be copied. The clipboard may be in use by another app.");
+            return;
+        }
+        ScheduleClipboardClear(text);
+        TouchActivity();
+        StatusText.Text = _clipboardHash is not null
+            ? "Copied. The clipboard is cleared after 30 seconds."
+            : "Copied.";
+    }
+
+    private void CutSelectedText()
+    {
+        if (EditorBox.SelectedText.Length == 0) return;
+        CopySelectedText();
+        EditorBox.SelectedText = string.Empty;
+    }
+
+    private void EditorCopy_Click(object sender, RoutedEventArgs e)
+    {
+        CopySelectedText();
+        EditorBox.Focus();
+    }
+
+    private void EditorCut_Click(object sender, RoutedEventArgs e)
+    {
+        CutSelectedText();
+        EditorBox.Focus();
+    }
+
+    private void EditorPaste_Click(object sender, RoutedEventArgs e)
+    {
+        EditorBox.Paste();
+        EditorBox.Focus();
+    }
+
+    private void EditorSelectAll_Click(object sender, RoutedEventArgs e)
+    {
+        EditorBox.SelectAll();
+        EditorBox.Focus();
+    }
+
+    /// <summary>Gemmer kun hashen af det kopierede (ikke klarteksten) til tidsstyret oprydning.</summary>
+    private void ScheduleClipboardClear(string copiedText)
+    {
+        ClearOwnClipboard();
+        if (_session is null || _session.IsLocked || !_session.ClearClipboardAfterCopy) return;
+        _clipboardHash = ClipboardService.HashText(copiedText);
+        _clipboardTimer.Start();
+    }
+
+    private void ClipboardTimer_Tick(object? sender, EventArgs e) => ClearOwnClipboard();
+
+    /// <summary>Rydder clipboarden, men kun hvis den stadig indeholder teksten, appen kopierede.</summary>
+    private void ClearOwnClipboard()
+    {
+        _clipboardTimer.Stop();
+        if (_clipboardHash is null) return;
+        ClipboardService.ClearIfTextMatches(_clipboardHash);
+        CryptographicOperations.ZeroMemory(_clipboardHash);
+        _clipboardHash = null;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -1535,6 +1632,11 @@ public partial class MainWindow : Window
         UpdateAutoLockText();
         SyncThemeFromSession();
         UpdateThemeMenu();
+        if (_session is not null && !_session.IsLocked)
+        {
+            AppSecurity.SetHideFromScreenCapture(_session.HideFromScreenCapture);
+            AppSecurity.ApplySoftwareRendering(_session.SoftwareRenderingOnly);
+        }
         // Stien kan være ændret i indstillingerne (Skift boks-mappe).
         VaultPathText.Text = "Vault: " + App.VaultPath;
         LockPathText.Text = "Vault: " + App.VaultPath;

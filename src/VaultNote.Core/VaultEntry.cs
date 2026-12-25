@@ -26,5 +26,14 @@ public sealed class VaultMetadata
     /// <summary>"system", "light" eller "dark". Ligger krypteret sammen med de andre indstillinger.</summary>
     public string Theme { get; set; } = "system";
 
+    /// <summary>Ryd clipboarden 30 sekunder efter kopiering, hvis den stadig indeholder appens tekst.</summary>
+    public bool ClearClipboardAfterCopy { get; set; } = true;
+
+    /// <summary>Skjul vinduerne for skærmbilleder, skærmdeling og taskbar-previews (WDA_EXCLUDEFROMCAPTURE).</summary>
+    public bool HideFromScreenCapture { get; set; } = true;
+
+    /// <summary>Brug kun software-rendering, så tekst og billeder ikke sendes til GPU'en.</summary>
+    public bool SoftwareRenderingOnly { get; set; } = true;
+
     public List<VaultEntry> Entries { get; set; } = new();
 }

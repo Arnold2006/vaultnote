@@ -11,6 +11,7 @@ public partial class PromptWindow : Window
     {
         InitializeComponent();
         ThemeManager.Attach(this);
+        AppSecurity.Attach(this);
         Title = title;
         PromptText.Text = prompt;
         ValueBox.Text = initial;

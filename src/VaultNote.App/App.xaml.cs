@@ -79,6 +79,9 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, _) => Shutdown(1);
 
         VaultPath = ResolveVaultPath();
+        // Beskyttelse ved opstart. Software-rendering er standard; indstillingen i boksen anvendes efter oplåsning.
+        AppSecurity.ExcludeFromErrorReporting();
+        AppSecurity.ApplySoftwareRendering(true);
         // Temaet anvendes, før vinduet vises, så både låseskærm og hovedvindue får det rigtige tema.
         ThemeManager.Apply(ReadThemePreference());
         base.OnStartup(e);

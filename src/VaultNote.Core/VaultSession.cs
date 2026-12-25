@@ -29,7 +29,9 @@ public sealed class VaultSession : IDisposable
     private string _metaTempPath;
     private string _objectsDir;
 
-    private byte[]? _masterKey;
+    // Hovednøglen ligger DPAPI-krypteret i hukommelsen (CryptProtectMemory) og dekrypteres kun kortvarigt
+    // til en VirtualLock'et buffer under en operation.
+    private byte[]? _protectedKey;
     private VaultHeader? _header;
     private VaultMetadata? _metadata;
     private bool _locked;
@@ -45,16 +47,48 @@ public sealed class VaultSession : IDisposable
     public string VaultDirectory => _vaultDir;
     public bool IsLocked => _locked;
 
-    /// <summary>Kun til test: reference til nøglebufferen, så test kan se at den er nulstillet.</summary>
-    internal byte[]? MasterKeyBufferForTests => _masterKey;
+    /// <summary>Kun til test: den beskyttede nøglebuffer, så test kan se at den er nulstillet ved lås.</summary>
+    internal byte[]? ProtectedKeyBufferForTests => _protectedKey;
 
     public static bool VaultExists(string vaultDir) => File.Exists(Path.Combine(vaultDir, MetaFileName));
 
-    public static void ValidatePassword(string password)
+    /// <summary>Kodeordet er UTF-8-bytes. Antallet af tegn tælles uden at lave en string.</summary>
+    public static void ValidatePassword(byte[] password)
     {
-        if (string.IsNullOrEmpty(password) || password.Length < MinPasswordLength)
+        if (CountUtf8Characters(password) < MinPasswordLength)
             throw new VaultException($"The password must be at least {MinPasswordLength} characters.");
     }
+
+    private static int CountUtf8Characters(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.IsEmpty) return 0;
+        var count = 0;
+        foreach (var b in bytes)
+        {
+            if ((b & 0xC0) != 0x80) count++; // ikke en fortsættelsesbyte i UTF-8
+        }
+        return count;
+    }
+
+    private void SetMasterKey(byte[] plainKey)
+    {
+        var protectedKey = MemoryProtection.ProtectInMemory(plainKey);
+        if (_protectedKey is not null)
+            CryptographicOperations.ZeroMemory(_protectedKey);
+        _protectedKey = protectedKey;
+        CryptographicOperations.ZeroMemory(plainKey);
+    }
+
+    private T WithMasterKey<T>(Func<byte[], T> action)
+    {
+        EnsureUnlocked();
+        var plain = MemoryProtection.UnprotectInMemory(_protectedKey!);
+        using var locked = new LockedBuffer(plain);
+        return action(locked.Bytes);
+    }
+
+    private void WithMasterKey(Action<byte[]> action) =>
+        WithMasterKey<object?>(key => { action(key); return null; });
 
     private static int ClampAutoLock(int seconds)
     {
@@ -84,8 +118,8 @@ public sealed class VaultSession : IDisposable
 
     // ---------------------------------------------------------------- opret / åbn
 
-    /// <summary>Opretter en ny tom boks i mappen. Nøglen udledes fra password med Argon2id.</summary>
-    public static VaultSession Create(string vaultDir, string password, int autoLockSeconds = 300)
+    /// <summary>Opretter en ny tom boks i mappen. Nøglen udledes fra password-bytes med Argon2id.</summary>
+    public static VaultSession Create(string vaultDir, byte[] password, int autoLockSeconds = 300)
     {
         if (string.IsNullOrWhiteSpace(vaultDir))
             throw new VaultException("The vault folder is not set.");
@@ -117,19 +151,24 @@ public sealed class VaultSession : IDisposable
             MetaCipher = Array.Empty<byte>(),
         };
 
-        var kek = VaultCrypto.DeriveKey(password, header.Salt, header.MemoryKiB, header.Iterations, header.Parallelism);
         try
         {
-            var (wrapNonce, wrapped) = VaultCrypto.Encrypt(kek, masterKey, AadWrap);
-            header.WrapNonce = wrapNonce;
-            header.WrappedKey = wrapped;
+            var derived = VaultCrypto.DeriveKey(password, header.Salt, header.MemoryKiB, header.Iterations, header.Parallelism);
+            using (var kek = new LockedBuffer(derived))
+            {
+                var (wrapNonce, wrapped) = VaultCrypto.Encrypt(kek.Bytes, masterKey, AadWrap);
+                header.WrapNonce = wrapNonce;
+                header.WrappedKey = wrapped;
+            }
+
+            session.SetMasterKey(masterKey);
         }
-        finally
+        catch
         {
-            CryptographicOperations.ZeroMemory(kek);
+            CryptographicOperations.ZeroMemory(masterKey);
+            throw;
         }
 
-        session._masterKey = masterKey;
         session._header = header;
         session._metadata = new VaultMetadata { AutoLockSeconds = ClampAutoLock(autoLockSeconds) };
         session.SaveMetadata();
@@ -137,24 +176,23 @@ public sealed class VaultSession : IDisposable
     }
 
     /// <summary>Låser boksen op. Kaster VaultException ved forkert kodeord eller ændrede data.</summary>
-    public static VaultSession Unlock(string vaultDir, string password)
+    public static VaultSession Unlock(string vaultDir, byte[] password)
     {
         var session = new VaultSession(vaultDir);
         var header = VaultHeader.Read(session._metaPath);
 
-        var kek = VaultCrypto.DeriveKey(password, header.Salt, header.MemoryKiB, header.Iterations, header.Parallelism);
+        var derived = VaultCrypto.DeriveKey(password, header.Salt, header.MemoryKiB, header.Iterations, header.Parallelism);
         byte[] masterKey;
-        try
+        using (var kek = new LockedBuffer(derived))
         {
-            masterKey = VaultCrypto.Decrypt(kek, header.WrapNonce, header.WrappedKey, AadWrap);
-        }
-        catch (CryptographicException)
-        {
-            throw new VaultException("Wrong password.");
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(kek);
+            try
+            {
+                masterKey = VaultCrypto.Decrypt(kek.Bytes, header.WrapNonce, header.WrappedKey, AadWrap);
+            }
+            catch (CryptographicException)
+            {
+                throw new VaultException("Wrong password.");
+            }
         }
 
         if (masterKey.Length != VaultCrypto.KeySize)
@@ -173,7 +211,7 @@ public sealed class VaultSession : IDisposable
             throw;
         }
 
-        session._masterKey = masterKey;
+        session.SetMasterKey(masterKey);
         session._header = header;
         return session;
     }
@@ -214,7 +252,7 @@ public sealed class VaultSession : IDisposable
 
     private void EnsureUnlocked()
     {
-        if (_locked || _masterKey is null || _metadata is null || _header is null)
+        if (_locked || _protectedKey is null || _metadata is null || _header is null)
             throw new VaultException("The vault is locked.");
     }
 
@@ -224,7 +262,7 @@ public sealed class VaultSession : IDisposable
         var json = JsonSerializer.SerializeToUtf8Bytes(_metadata!, JsonOptions);
         try
         {
-            var (nonce, cipher) = VaultCrypto.Encrypt(_masterKey!, json, AadMeta);
+            var (nonce, cipher) = WithMasterKey(key => VaultCrypto.Encrypt(key, json, AadMeta));
             _header!.MetaNonce = nonce;
             _header.MetaCipher = cipher;
             try
@@ -315,6 +353,81 @@ public sealed class VaultSession : IDisposable
             catch
             {
                 _metadata.Theme = previous;
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Ryd clipboarden 30 sekunder efter kopiering, hvis den stadig indeholder appens tekst.</summary>
+    public bool ClearClipboardAfterCopy
+    {
+        get
+        {
+            EnsureUnlocked();
+            return _metadata!.ClearClipboardAfterCopy;
+        }
+        set
+        {
+            EnsureUnlocked();
+            if (_metadata!.ClearClipboardAfterCopy == value) return;
+            _metadata.ClearClipboardAfterCopy = value;
+            try
+            {
+                SaveMetadata();
+            }
+            catch
+            {
+                _metadata.ClearClipboardAfterCopy = !value;
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Skjul vinduerne for skærmbilleder og skærmdeling.</summary>
+    public bool HideFromScreenCapture
+    {
+        get
+        {
+            EnsureUnlocked();
+            return _metadata!.HideFromScreenCapture;
+        }
+        set
+        {
+            EnsureUnlocked();
+            if (_metadata!.HideFromScreenCapture == value) return;
+            _metadata.HideFromScreenCapture = value;
+            try
+            {
+                SaveMetadata();
+            }
+            catch
+            {
+                _metadata.HideFromScreenCapture = !value;
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Brug kun software-rendering (ingen GPU).</summary>
+    public bool SoftwareRenderingOnly
+    {
+        get
+        {
+            EnsureUnlocked();
+            return _metadata!.SoftwareRenderingOnly;
+        }
+        set
+        {
+            EnsureUnlocked();
+            if (_metadata!.SoftwareRenderingOnly == value) return;
+            _metadata.SoftwareRenderingOnly = value;
+            try
+            {
+                SaveMetadata();
+            }
+            catch
+            {
+                _metadata.SoftwareRenderingOnly = !value;
                 throw;
             }
         }
@@ -425,11 +538,16 @@ public sealed class VaultSession : IDisposable
 
         try
         {
-            return VaultCrypto.Decrypt(_masterKey!, nonce, cipherAndTag, VaultCrypto.Aad("VaultNote/object/v1/" + objectId));
+            return WithMasterKey(key => VaultCrypto.Decrypt(key, nonce, cipherAndTag, VaultCrypto.Aad("VaultNote/object/v1/" + objectId)));
         }
         catch (CryptographicException ex)
         {
             throw new VaultException("The file could not be decrypted. The data may have been changed.", ex);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(nonce);
+            CryptographicOperations.ZeroMemory(cipherAndTag);
         }
     }
 
@@ -489,7 +607,7 @@ public sealed class VaultSession : IDisposable
         ValidateParent(parentId, null, fileName);
 
         var objectId = NewObjectId();
-        WriteObject(_masterKey!, objectId, data);
+        WithMasterKey(key => WriteObject(key, objectId, data));
 
         var now = DateTimeOffset.UtcNow;
         var entry = new VaultEntry
@@ -542,7 +660,7 @@ public sealed class VaultSession : IDisposable
             throw new VaultException("The file does not exist in the vault.");
 
         var newObjectId = NewObjectId();
-        WriteObject(_masterKey!, newObjectId, data);
+        WithMasterKey(key => WriteObject(key, newObjectId, data));
 
         var oldObjectId = entry.ObjectId;
         var oldSize = entry.Size;
@@ -735,31 +853,30 @@ public sealed class VaultSession : IDisposable
     /// Skifter kodeord og nøgle for hele boksen. En ny tilfældig hovednøgle
     /// krypterer alle filer og metadata på ny. Den gamle nøgle slettes.
     /// </summary>
-    public void ChangePassword(string currentPassword, string newPassword)
+    public void ChangePassword(byte[] currentPassword, byte[] newPassword)
     {
         EnsureUnlocked();
         ValidatePassword(newPassword);
 
         // Kontrollér det nuværende kodeord.
-        var oldKek = VaultCrypto.DeriveKey(currentPassword, _header!.Salt, _header.MemoryKiB, _header.Iterations, _header.Parallelism);
         byte[] check;
-        try
+        var oldDerived = VaultCrypto.DeriveKey(currentPassword, _header!.Salt, _header.MemoryKiB, _header.Iterations, _header.Parallelism);
+        using (var oldKek = new LockedBuffer(oldDerived))
         {
-            check = VaultCrypto.Decrypt(oldKek, _header.WrapNonce, _header.WrappedKey, AadWrap);
-        }
-        catch (CryptographicException)
-        {
-            throw new VaultException("The current password is wrong.");
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(oldKek);
+            try
+            {
+                check = VaultCrypto.Decrypt(oldKek.Bytes, _header.WrapNonce, _header.WrappedKey, AadWrap);
+            }
+            catch (CryptographicException)
+            {
+                throw new VaultException("The current password is wrong.");
+            }
         }
 
         bool sameKey;
         try
         {
-            sameKey = CryptographicOperations.FixedTimeEquals(check, _masterKey!);
+            sameKey = WithMasterKey(key => CryptographicOperations.FixedTimeEquals(check, key));
         }
         finally
         {
@@ -768,95 +885,103 @@ public sealed class VaultSession : IDisposable
         if (!sameKey)
             throw new VaultException("The current password is wrong.");
 
-        var oldMaster = _masterKey!;
-        var newMaster = VaultCrypto.RandomBytes(VaultCrypto.KeySize);
-        var newHeader = new VaultHeader
-        {
-            Salt = VaultCrypto.RandomBytes(VaultCrypto.SaltSize),
-            MemoryKiB = VaultCrypto.DefaultMemoryKiB,
-            Iterations = VaultCrypto.DefaultIterations,
-            Parallelism = VaultCrypto.DefaultParallelism,
-            MetaNonce = Array.Empty<byte>(),
-            MetaCipher = Array.Empty<byte>(),
-        };
-
-        var newKek = VaultCrypto.DeriveKey(newPassword, newHeader.Salt, newHeader.MemoryKiB, newHeader.Iterations, newHeader.Parallelism);
+        var newMasterHolder = new LockedBuffer(VaultCrypto.RandomBytes(VaultCrypto.KeySize));
         try
         {
-            var (wrapNonce, wrapped) = VaultCrypto.Encrypt(newKek, newMaster, AadWrap);
-            newHeader.WrapNonce = wrapNonce;
-            newHeader.WrappedKey = wrapped;
+            var newMaster = newMasterHolder.Bytes;
+            var newHeader = new VaultHeader
+            {
+                Salt = VaultCrypto.RandomBytes(VaultCrypto.SaltSize),
+                MemoryKiB = VaultCrypto.DefaultMemoryKiB,
+                Iterations = VaultCrypto.DefaultIterations,
+                Parallelism = VaultCrypto.DefaultParallelism,
+                MetaNonce = Array.Empty<byte>(),
+                MetaCipher = Array.Empty<byte>(),
+            };
+
+            var derivedNew = VaultCrypto.DeriveKey(newPassword, newHeader.Salt, newHeader.MemoryKiB, newHeader.Iterations, newHeader.Parallelism);
+            using (var newKek = new LockedBuffer(derivedNew))
+            {
+                var (wrapNonce, wrapped) = VaultCrypto.Encrypt(newKek.Bytes, newMaster, AadWrap);
+                newHeader.WrapNonce = wrapNonce;
+                newHeader.WrappedKey = wrapped;
+            }
+
+            var newEntries = new List<VaultEntry>();
+            var newObjectIds = new List<string>();
+            var oldObjectIds = new List<string>();
+
+            try
+            {
+                foreach (var original in _metadata!.Entries)
+                {
+                    var copy = Clone(original);
+                    if (!original.IsFolder && original.ObjectId is not null)
+                    {
+                        var plain = ReadObject(original.ObjectId);
+                        var newObjectId = NewObjectId();
+                        try
+                        {
+                            WriteObject(newMaster, newObjectId, plain);
+                            newObjectIds.Add(newObjectId);
+                            oldObjectIds.Add(original.ObjectId);
+                            copy.ObjectId = newObjectId;
+                        }
+                        finally
+                        {
+                            CryptographicOperations.ZeroMemory(plain);
+                        }
+                    }
+                    newEntries.Add(copy);
+                }
+
+                var newMetadata = new VaultMetadata
+                {
+                    Version = 1,
+                    AutoLockSeconds = _metadata.AutoLockSeconds,
+                    Theme = _metadata.Theme,
+                    ClearClipboardAfterCopy = _metadata.ClearClipboardAfterCopy,
+                    HideFromScreenCapture = _metadata.HideFromScreenCapture,
+                    SoftwareRenderingOnly = _metadata.SoftwareRenderingOnly,
+                    Entries = newEntries,
+                };
+
+                var json = JsonSerializer.SerializeToUtf8Bytes(newMetadata, JsonOptions);
+                try
+                {
+                    var (metaNonce, metaCipher) = VaultCrypto.Encrypt(newMaster, json, AadMeta);
+                    newHeader.MetaNonce = metaNonce;
+                    newHeader.MetaCipher = metaCipher;
+                    newHeader.Write(_metaTempPath, _metaPath);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(json);
+                }
+
+                // Nu er den nye boks gemt. Gem den nye nøgle beskyttet i hukommelsen og ryd op.
+                var protectedNew = MemoryProtection.ProtectInMemory(newMaster);
+                if (_protectedKey is not null)
+                    CryptographicOperations.ZeroMemory(_protectedKey);
+                _protectedKey = protectedNew;
+                _header = newHeader;
+                _metadata = newMetadata;
+            }
+            catch
+            {
+                foreach (var id in newObjectIds)
+                    DeleteObjectFile(id);
+                TryDelete(_metaTempPath);
+                throw;
+            }
+
+            foreach (var id in oldObjectIds)
+                DeleteObjectFile(id);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(newKek);
+            newMasterHolder.Dispose();
         }
-
-        var newEntries = new List<VaultEntry>();
-        var newObjectIds = new List<string>();
-        var oldObjectIds = new List<string>();
-
-        try
-        {
-            foreach (var original in _metadata!.Entries)
-            {
-                var copy = Clone(original);
-                if (!original.IsFolder && original.ObjectId is not null)
-                {
-                    var plain = ReadObject(original.ObjectId);
-                    var newObjectId = NewObjectId();
-                    try
-                    {
-                        WriteObject(newMaster, newObjectId, plain);
-                        newObjectIds.Add(newObjectId);
-                        oldObjectIds.Add(original.ObjectId);
-                        copy.ObjectId = newObjectId;
-                    }
-                    finally
-                    {
-                        CryptographicOperations.ZeroMemory(plain);
-                    }
-                }
-                newEntries.Add(copy);
-            }
-
-            var newMetadata = new VaultMetadata
-            {
-                Version = 1,
-                AutoLockSeconds = _metadata.AutoLockSeconds,
-                Entries = newEntries,
-            };
-
-            var json = JsonSerializer.SerializeToUtf8Bytes(newMetadata, JsonOptions);
-            try
-            {
-                var (metaNonce, metaCipher) = VaultCrypto.Encrypt(newMaster, json, AadMeta);
-                newHeader.MetaNonce = metaNonce;
-                newHeader.MetaCipher = metaCipher;
-                newHeader.Write(_metaTempPath, _metaPath);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(json);
-            }
-
-            // Nu er den nye boks gemt. Skift nøgle i hukommelsen og ryd op.
-            _masterKey = newMaster;
-            _header = newHeader;
-            _metadata = newMetadata;
-            CryptographicOperations.ZeroMemory(oldMaster);
-        }
-        catch
-        {
-            foreach (var id in newObjectIds)
-                DeleteObjectFile(id);
-            CryptographicOperations.ZeroMemory(newMaster);
-            TryDelete(_metaTempPath);
-            throw;
-        }
-
-        foreach (var id in oldObjectIds)
-            DeleteObjectFile(id);
     }
 
     // ---------------------------------------------------------------- flyt boks
@@ -990,10 +1115,10 @@ public sealed class VaultSession : IDisposable
         if (_locked) return;
         _locked = true;
 
-        if (_masterKey is not null)
+        if (_protectedKey is not null)
         {
-            CryptographicOperations.ZeroMemory(_masterKey);
-            _masterKey = null;
+            CryptographicOperations.ZeroMemory(_protectedKey);
+            _protectedKey = null;
         }
         if (_metadata is not null)
         {

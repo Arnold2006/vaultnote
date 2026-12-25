@@ -285,6 +285,34 @@
             </Setter>
         </Style>
 
+        <!-- Afkrydsningsfelter -->
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="3" BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1.5" Background="{DynamicResource ControlBg}" VerticalAlignment="Center">
+                                <Path x:Name="Check" Data="M 3,9 L 7,13 L 14,4" Stroke="{DynamicResource AccentHover}" StrokeThickness="2"
+                                      Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Border>
+                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Lister og træ -->
         <Style TargetType="ListBox">
             <Setter Property="Background" Value="Transparent"/>
