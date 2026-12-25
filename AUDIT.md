@@ -1,9 +1,9 @@
-# VaultNote 1.2.0 — Security Audit
+# VaultNote 1.3.0 — Security Audit
 
 Date: 2026-12-25
 Scope: `src/VaultNote.Core` (crypto and vault logic), `src/VaultNote.App` (WPF UI, drag and drop, path handling), `src/VaultNote.Installer` (WiX MSI), `app.manifest`, build scripts. Target: Windows 11, .NET 8, per-user run without administrator rights.
 
-Method: manual code review of every source file, automated test run (26 tests), static searches for network, logging, temp-file and registry-write APIs, and inspection of the built MSI.
+Method: manual code review of every source file, automated test run (27 tests), static searches for network, logging, temp-file and registry-write APIs, and inspection of the built MSI.
 
 ## Summary
 
@@ -27,7 +27,7 @@ No High-severity findings were found. The encryption design is sound: AES-256-GC
 - **Algorithm and key size.** `VaultCrypto` uses `System.Security.Cryptography.AesGcm` with a 32-byte key (AES-256) and a 16-byte authentication tag.
 - **Nonces.** Each call to `Encrypt` takes 12 bytes from `RandomNumberGenerator.Fill` (CSPRNG). No nonce is derived from data, counters or file names.
   - Object writes: every `ImportFile` and `WriteFileContent` creates a new random 16-byte object id and writes a new object file with a fresh nonce. Editing never reuses a nonce under the same key.
-  - Metadata: every `SaveMetadata` call (including auto-lock change, rename, move, folder create) takes a fresh nonce. Test `MetadataSave_UsesFreshNonce_EveryTime` confirms that the same metadata produces different bytes and a different meta nonce.
+  - Metadata: every `SaveMetadata` call (including auto-lock change, theme change, rename, move, folder create) takes a fresh nonce. Test `MetadataSave_UsesFreshNonce_EveryTime` confirms that the same metadata produces different bytes and a different meta nonce.
   - Re-key: a brand-new master key is generated, so even a hypothetical nonce collision across the key change would use a different key. Test `ReKey_UsesNewKeyAndFreshNonces_ForEveryObject` confirms new nonce and new ciphertext for identical plaintext.
   - Moving the vault copies/moves ciphertext unchanged; it never re-encrypts, so a nonce is never reused.
   - A 96-bit random nonce has a negligible collision risk for the number of encryptions a personal vault performs (birthday bound is about 2^48 encryptions). AES-GCM in .NET fails closed if a nonce is ever repeated with the same key in the same process.
@@ -85,10 +85,11 @@ No High-severity findings were found. The encryption design is sound: AES-256-GC
 - Writes by the app:
   - the vault folder (`vault.meta`, `objects/*.bin`) through `VaultSession`;
   - `%LOCALAPPDATA%\VaultNote\vaultpath.txt`, written only when the user moves the vault, containing only the folder path;
+  - `%LOCALAPPDATA%\VaultNote\theme.txt`, written only when the theme is changed, containing only the word `system`, `light` or `dark` (not sensitive; the theme setting itself is also stored encrypted in the vault metadata);
   - files the user chooses in the export dialog, and virtual files dropped into Explorer (Explorer writes the copy where the user drops it).
-- Registry: the app only reads `HKLM\SOFTWARE\VaultNote\VaultPath`; it never writes to the registry.
+- Registry: the app only reads `HKLM\SOFTWARE\VaultNote\VaultPath` and, for Follow Windows, `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`; it never writes to the registry.
 - No network code, no telemetry, no recent-files list, no crash dumps.
-- **Accepted risk (R5).** `vaultpath.txt` reveals only the vault location. The `VAULTNOTE_VAULT` environment variable is a test/development override; a program running as the same user could set it and point the app to another folder, but such a program already has the user's file access.
+- **Accepted risk (R5).** `vaultpath.txt` reveals only the vault location, and `theme.txt` reveals only the chosen theme (three fixed words, no names, paths or content). The `VAULTNOTE_VAULT` environment variable is a test/development override; a program running as the same user could set it and point the app to another folder, but such a program already has the user's file access.
 
 ## 8. Installer and uninstall
 
@@ -104,6 +105,7 @@ No High-severity findings were found. The encryption design is sound: AES-256-GC
 
 - `TamperedKdfParameters_AreRejected_WithoutRunningArgon2` (F1)
 - `MetadataSave_UsesFreshNonce_EveryTime` (nonce reuse in metadata)
+- `ThemeSetting_IsEncryptedAndPersisted` (theme setting encrypted, validated, default Follow Windows)
 - `ReKey_UsesNewKeyAndFreshNonces_ForEveryObject` (nonce and key change on re-key)
 - `Export_ToLockedDestination_FailsSafely_WithoutDamagingExistingFile` (F2)
 - `MoveEntry_MovesBetweenFolders_AndRejectsInvalidTargets` (internal move)

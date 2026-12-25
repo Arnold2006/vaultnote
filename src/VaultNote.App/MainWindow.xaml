@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="VaultNote" Height="740" Width="1200" MinHeight="560" MinWidth="940"
-        Background="#F7F6F3" FontFamily="Segoe UI" FontSize="14"
+        Background="{DynamicResource WindowBg}" FontFamily="Segoe UI" FontSize="14"
         WindowStartupLocation="CenterScreen"
         Icon="Assets/vaultnote.ico"
         Closing="Window_Closing">
@@ -15,17 +15,22 @@
         </Grid.RowDefinitions>
 
         <!-- Top menu -->
-        <Menu Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E1DA" BorderThickness="0,0,0,1" Padding="4,2">
+        <Menu Grid.Row="0" Background="{DynamicResource SurfaceBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="4,2">
             <MenuItem x:Name="MenuSettings" Header="_Settings" Click="Settings_Click" IsEnabled="False"/>
+            <MenuItem x:Name="MenuTheme" Header="_Theme" IsEnabled="False">
+                <MenuItem x:Name="ThemeSystemItem" Header="_Follow Windows" IsCheckable="True" Tag="system" Click="ThemeMenuItem_Click"/>
+                <MenuItem x:Name="ThemeLightItem" Header="_Light" IsCheckable="True" Tag="light" Click="ThemeMenuItem_Click"/>
+                <MenuItem x:Name="ThemeDarkItem" Header="_Dark" IsCheckable="True" Tag="dark" Click="ThemeMenuItem_Click"/>
+            </MenuItem>
             <MenuItem Header="_About" Click="About_Click"/>
         </Menu>
 
         <!-- Top bar -->
-        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E4E1DA" BorderThickness="0,0,0,1" Padding="18,12">
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="18,12">
             <DockPanel LastChildFill="False">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="VaultNote" FontSize="18" FontWeight="SemiBold" Foreground="#25322D"/>
-                    <TextBlock x:Name="VaultPathText" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="#8A8F8C" FontSize="12"/>
+                    <TextBlock Text="VaultNote" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                    <TextBlock x:Name="VaultPathText" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFaint}" FontSize="12"/>
                 </StackPanel>
                 <StackPanel x:Name="Toolbar" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
                     <Button Content="New document" Click="NewDocument_Click" Margin="0,0,6,0"/>
@@ -41,18 +46,18 @@
 
         <Grid Grid.Row="2">
             <!-- Lock panel -->
-            <Border x:Name="LockPanel" Background="#F7F6F3">
+            <Border x:Name="LockPanel" Background="{DynamicResource WindowBg}">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="400">
-                    <TextBlock x:Name="LockTitle" FontSize="24" FontWeight="SemiBold" Foreground="#25322D" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="LockInfo" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#5C6662" TextAlignment="Center"/>
+                    <TextBlock x:Name="LockTitle" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="LockInfo" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" TextAlignment="Center"/>
                     <PasswordBox x:Name="LockPasswordBox" Margin="0,22,0,0" KeyDown="PasswordBox_KeyDown"/>
                     <PasswordBox x:Name="LockConfirmBox" Margin="0,10,0,0" KeyDown="PasswordBox_KeyDown" Visibility="Collapsed"/>
-                    <TextBlock x:Name="LockError" Margin="0,10,0,0" Foreground="#B23B3B" TextWrapping="Wrap" Visibility="Collapsed"/>
+                    <TextBlock x:Name="LockError" Margin="0,10,0,0" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap" Visibility="Collapsed"/>
                     <Button x:Name="LockButton" Content="Unlock" Click="LockButton_Click" Style="{StaticResource PrimaryButton}"
                             Margin="0,18,0,0" HorizontalAlignment="Stretch" Padding="0,9"/>
                     <Button x:Name="LockChangeFolderButton" Content="Change vault folder..." Click="LockChangeFolder_Click"
                             Margin="0,10,0,0" HorizontalAlignment="Center" Visibility="Collapsed"/>
-                    <TextBlock x:Name="LockPathText" Margin="0,16,0,0" Foreground="#8A8F8C" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="LockPathText" Margin="0,16,0,0" Foreground="{DynamicResource TextFaint}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
 
@@ -64,26 +69,26 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E4E1DA" BorderThickness="0,0,1,0">
+                <Border Grid.Column="0" Background="{DynamicResource SurfaceBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Top" Text="Folders" Margin="16,14,16,8" FontWeight="SemiBold" Foreground="#25322D"/>
+                        <TextBlock DockPanel.Dock="Top" Text="Folders" Margin="16,14,16,8" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                         <TreeView x:Name="FolderTree" BorderThickness="0" Margin="8,0,4,8" Background="Transparent"
                                   SelectedItemChanged="FolderTree_SelectedItemChanged"
                                   AllowDrop="True" DragEnter="FolderTree_DragOver" DragOver="FolderTree_DragOver" DragLeave="FolderTree_DragLeave" Drop="FolderTree_Drop"/>
                     </DockPanel>
                 </Border>
 
-                <Border Grid.Column="1" Background="#FCFBF9" BorderBrush="#E4E1DA" BorderThickness="0,0,1,0">
+                <Border Grid.Column="1" Background="{DynamicResource SurfaceAltBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
                     <DockPanel>
                         <TextBlock x:Name="FolderTitle" DockPanel.Dock="Top" Margin="16,14,16,8" FontWeight="SemiBold"
-                                   Foreground="#25322D" TextTrimming="CharacterEllipsis"/>
+                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
                         <ListBox x:Name="ItemsList" BorderThickness="0" Background="Transparent" Margin="4,0,4,8"
                                  SelectionChanged="ItemsList_SelectionChanged"
                                  PreviewMouseLeftButtonDown="ItemsList_PreviewMouseLeftButtonDown"
                                  PreviewMouseLeftButtonUp="ItemsList_PreviewMouseLeftButtonUp"
                                  PreviewMouseMove="ItemsList_PreviewMouseMove">
                             <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem">
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                     <Setter Property="Padding" Value="10,7"/>
                                     <Setter Property="Margin" Value="2,1"/>
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -93,9 +98,9 @@
                     </DockPanel>
                 </Border>
 
-                <Border Grid.Column="2" Background="#FFFFFF">
+                <Border Grid.Column="2" Background="{DynamicResource SurfaceBg}">
                     <Grid>
-                        <TextBlock x:Name="EmptyHint" Text="Select a file in the list." Foreground="#9AA19D"
+                        <TextBlock x:Name="EmptyHint" Text="Select a file in the list." Foreground="{DynamicResource TextHint}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
 
                         <Grid x:Name="TxtViewer" Visibility="Collapsed">
@@ -103,19 +108,21 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Background="#FCFBF9" BorderBrush="#E4E1DA" BorderThickness="0,0,0,1" Padding="14,10">
+                            <Border Grid.Row="0" Background="{DynamicResource SurfaceAltBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
                                 <DockPanel LastChildFill="False">
                                     <Button DockPanel.Dock="Right" Content="Save" Click="Save_Click" Style="{StaticResource PrimaryButton}"/>
                                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock x:Name="TxtTitle" FontWeight="SemiBold" Foreground="#25322D" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TxtDirty" Margin="10,0,0,0" Foreground="#A06A1F" VerticalAlignment="Center" FontSize="12"/>
+                                        <TextBlock x:Name="TxtTitle" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtDirty" Margin="10,0,0,0" Foreground="{DynamicResource WarningText}" VerticalAlignment="Center" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             <TextBox x:Name="EditorBox" Grid.Row="1" BorderThickness="0" Padding="16,14"
                                      FontFamily="Consolas" FontSize="14" AcceptsReturn="True" AcceptsTab="True"
                                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                     Background="#FFFFFF" TextChanged="EditorBox_TextChanged" PreviewKeyDown="EditorBox_PreviewKeyDown"/>
+                                     Background="{DynamicResource EditorBg}" Foreground="{DynamicResource TextPrimary}"
+                                     CaretBrush="{DynamicResource TextPrimary}" SelectionBrush="{DynamicResource SelectionBg}"
+                                     TextChanged="EditorBox_TextChanged" PreviewKeyDown="EditorBox_PreviewKeyDown"/>
                         </Grid>
 
                         <!-- Image viewer with zoom (all decoding in memory) -->
@@ -124,10 +131,10 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Background="#FCFBF9" BorderBrush="#E4E1DA" BorderThickness="0,0,0,1" Padding="10,7">
+                            <Border Grid.Row="0" Background="{DynamicResource SurfaceAltBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="10,7">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Content="−" Click="ImageZoomOut_Click" ToolTip="Zoom out (Ctrl + mouse wheel)" MinWidth="34"/>
-                                    <TextBlock x:Name="ImageZoomText" Width="58" TextAlignment="Center" VerticalAlignment="Center" Foreground="#25322D"/>
+                                    <TextBlock x:Name="ImageZoomText" Width="58" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
                                     <Button Content="+" Click="ImageZoomIn_Click" ToolTip="Zoom in (Ctrl + mouse wheel)" MinWidth="34"/>
                                     <Button Content="Fit width" Click="ImageFitWidth_Click" Margin="10,0,0,0"/>
                                     <Button Content="100 %" Click="ImageZoom100_Click" Margin="6,0,0,0"/>
@@ -135,7 +142,7 @@
                                 </StackPanel>
                             </Border>
                             <ScrollViewer x:Name="ImageViewerScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                          Padding="16" PreviewMouseWheel="ImageScroll_PreviewMouseWheel">
+                                          Background="{DynamicResource ViewerBg}" Padding="16" PreviewMouseWheel="ImageScroll_PreviewMouseWheel">
                                 <Image x:Name="ImageViewer" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </ScrollViewer>
                         </Grid>
@@ -146,10 +153,10 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Background="#FCFBF9" BorderBrush="#E4E1DA" BorderThickness="0,0,0,1" Padding="10,7">
+                            <Border Grid.Row="0" Background="{DynamicResource SurfaceAltBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="10,7">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Content="−" Click="PdfZoomOut_Click" ToolTip="Zoom out (Ctrl + mouse wheel)" MinWidth="34"/>
-                                    <TextBlock x:Name="PdfZoomText" Width="58" TextAlignment="Center" VerticalAlignment="Center" Foreground="#25322D"/>
+                                    <TextBlock x:Name="PdfZoomText" Width="58" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
                                     <Button Content="+" Click="PdfZoomIn_Click" ToolTip="Zoom in (Ctrl + mouse wheel)" MinWidth="34"/>
                                     <Button Content="Fit width" Click="PdfFitWidth_Click" Margin="10,0,0,0"/>
                                     <Button Content="100 %" Click="PdfZoom100_Click" Margin="6,0,0,0"/>
@@ -157,15 +164,15 @@
                                 </StackPanel>
                             </Border>
                             <ScrollViewer x:Name="PdfScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                          Padding="20" PreviewMouseWheel="PdfScroll_PreviewMouseWheel" SizeChanged="PdfScroll_SizeChanged">
+                                          Background="{DynamicResource ViewerBg}" Padding="20" PreviewMouseWheel="PdfScroll_PreviewMouseWheel" SizeChanged="PdfScroll_SizeChanged">
                                 <StackPanel x:Name="PdfPages" HorizontalAlignment="Center"/>
                             </ScrollViewer>
                         </Grid>
 
                         <StackPanel x:Name="OtherViewer" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Width="420">
-                            <TextBlock x:Name="OtherTitle" FontSize="17" FontWeight="SemiBold" Foreground="#25322D"
+                            <TextBlock x:Name="OtherTitle" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
                                        HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="OtherInfo" Margin="0,10,0,0" Foreground="#5C6662" TextWrapping="Wrap" TextAlignment="Center"/>
+                            <TextBlock x:Name="OtherInfo" Margin="0,10,0,0" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" TextAlignment="Center"/>
                             <Button Content="Export file" Click="Export_Click" Margin="0,18,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Grid>
@@ -173,10 +180,10 @@
             </Grid>
         </Grid>
 
-        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E4E1DA" BorderThickness="0,1,0,0" Padding="18,8">
+        <Border Grid.Row="3" Background="{DynamicResource SurfaceBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,8">
             <DockPanel LastChildFill="False">
-                <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Foreground="#5C6662" FontSize="12"/>
-                <TextBlock x:Name="AutoLockText" DockPanel.Dock="Right" Foreground="#5C6662" FontSize="12"/>
+                <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
+                <TextBlock x:Name="AutoLockText" DockPanel.Dock="Right" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
             </DockPanel>
         </Border>
     </Grid>

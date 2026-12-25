@@ -9,6 +9,7 @@ namespace VaultNote.App;
 public partial class SettingsWindow : Window
 {
     private readonly VaultSession _session;
+    private bool _loadingTheme;
 
     private static readonly (string Label, int Seconds)[] AutoLockOptions =
     {
@@ -24,7 +25,23 @@ public partial class SettingsWindow : Window
     public SettingsWindow(VaultSession session)
     {
         InitializeComponent();
+        ThemeManager.Attach(this);
         _session = session;
+
+        _loadingTheme = true;
+        switch (ThemeManager.Normalize(_session.Theme))
+        {
+            case ThemeManager.Light:
+                ThemeLight.IsChecked = true;
+                break;
+            case ThemeManager.Dark:
+                ThemeDark.IsChecked = true;
+                break;
+            default:
+                ThemeSystem.IsChecked = true;
+                break;
+        }
+        _loadingTheme = false;
 
         foreach (var option in AutoLockOptions)
             AutoLockBox.Items.Add(option.Label);
@@ -33,6 +50,36 @@ public partial class SettingsWindow : Window
         var index = Array.FindIndex(AutoLockOptions, o => o.Seconds == current);
         AutoLockBox.SelectedIndex = index >= 0 ? index : 1;
         VaultPathBox.Text = _session.VaultDirectory;
+    }
+
+    // ---------------------------------------------------------------- theme
+
+    private void Theme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTheme || _session is null) return;
+        var preference = ReferenceEquals(sender, ThemeDark) ? ThemeManager.Dark
+            : ReferenceEquals(sender, ThemeLight) ? ThemeManager.Light
+            : ThemeManager.FollowSystem;
+        try
+        {
+            // Temaet gemmes krypteret sammen med de andre indstillinger i boksen.
+            _session.Theme = preference;
+        }
+        catch (VaultException ex)
+        {
+            ShowThemeMessage(ex.Message, success: false);
+            return;
+        }
+        App.SaveThemePreference(preference);
+        ThemeManager.Apply(preference);
+        ShowThemeMessage("Theme is saved.", success: true);
+    }
+
+    private void ShowThemeMessage(string message, bool success)
+    {
+        ThemeMessage.Text = message;
+        ThemeMessage.Foreground = ThemeManager.GetBrush(success ? "SuccessText" : "ErrorText");
+        ThemeMessage.Visibility = Visibility.Visible;
     }
 
     private void SaveAutoLock_Click(object sender, RoutedEventArgs e)
@@ -92,7 +139,7 @@ public partial class SettingsWindow : Window
         }
 
         var question = "Move the vault to:\n" + target + "\n\nAll content is moved still encrypted. The old folder is cleared afterwards.";
-        if (MessageBox.Show(this, question, "Change vault folder", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (!MessageWindow.Confirm(this, question, "Change vault folder"))
             return;
 
         var previousPath = App.VaultPath;
@@ -134,9 +181,7 @@ public partial class SettingsWindow : Window
     private void ShowFolderMessage(string message, bool success)
     {
         FolderMessage.Text = message;
-        FolderMessage.Foreground = success
-            ? new SolidColorBrush(Color.FromRgb(0x2F, 0x5D, 0x50))
-            : new SolidColorBrush(Color.FromRgb(0xB2, 0x3B, 0x3B));
+        FolderMessage.Foreground = ThemeManager.GetBrush(success ? "SuccessText" : "ErrorText");
         FolderMessage.Visibility = Visibility.Visible;
     }
 
@@ -176,9 +221,7 @@ public partial class SettingsWindow : Window
     private void ShowMessage(string message, bool success)
     {
         KeyMessage.Text = message;
-        KeyMessage.Foreground = success
-            ? new SolidColorBrush(Color.FromRgb(0x2F, 0x5D, 0x50))
-            : new SolidColorBrush(Color.FromRgb(0xB2, 0x3B, 0x3B));
+        KeyMessage.Foreground = ThemeManager.GetBrush(success ? "SuccessText" : "ErrorText");
         KeyMessage.Visibility = Visibility.Visible;
     }
 

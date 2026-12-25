@@ -62,6 +62,14 @@ public sealed class VaultSession : IDisposable
         return Math.Clamp(seconds, 10, 86400);
     }
 
+    private static string ValidateTheme(string? theme) => (theme ?? "").Trim().ToLowerInvariant() switch
+    {
+        "system" => "system",
+        "light" => "light",
+        "dark" => "dark",
+        _ => throw new VaultException("The theme is not valid."),
+    };
+
     private static string NewEntryId() => Guid.NewGuid().ToString("N");
 
     private static string NewObjectId() => Convert.ToHexString(VaultCrypto.RandomBytes(16)).ToLowerInvariant();
@@ -187,6 +195,9 @@ public sealed class VaultSession : IDisposable
             var metadata = JsonSerializer.Deserialize<VaultMetadata>(json, JsonOptions);
             if (metadata is null || metadata.Entries is null || metadata.Version != 1)
                 throw new VaultException("The vault is damaged.");
+            // Ældre bokse har intet tema; de får standarden (Follow Windows).
+            if (metadata.Theme is not ("system" or "light" or "dark"))
+                metadata.Theme = "system";
             return metadata;
         }
         catch (JsonException ex)
@@ -278,6 +289,32 @@ public sealed class VaultSession : IDisposable
             catch
             {
                 _metadata.AutoLockSeconds = previous;
+                throw;
+            }
+        }
+    }
+
+    /// <summary>"system", "light" eller "dark". Gemmes krypteret i boksens metadata.</summary>
+    public string Theme
+    {
+        get
+        {
+            EnsureUnlocked();
+            return _metadata!.Theme;
+        }
+        set
+        {
+            EnsureUnlocked();
+            var next = ValidateTheme(value);
+            var previous = _metadata!.Theme;
+            _metadata.Theme = next;
+            try
+            {
+                SaveMetadata();
+            }
+            catch
+            {
+                _metadata.Theme = previous;
                 throw;
             }
         }

@@ -16,6 +16,44 @@ public partial class App : Application
 
     private static string UserConfigPath => Path.Combine(UserConfigDir, "vaultpath.txt");
 
+    private static string ThemeConfigPath => Path.Combine(UserConfigDir, "theme.txt");
+
+    /// <summary>
+    /// Læser tema-valget ("system", "light" eller "dark") fra den lokale indstilling. Filen indeholder kun
+    /// det ene ord og bruges til låseskærmen, før boksen er låst op. Intet følsomt står i den.
+    /// </summary>
+    public static string ReadThemePreference()
+    {
+        try
+        {
+            if (File.Exists(ThemeConfigPath))
+            {
+                var value = File.ReadAllText(ThemeConfigPath).Trim().ToLowerInvariant();
+                if (value is "light" or "dark" or "system")
+                    return value;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // Falder tilbage til Follow Windows.
+        }
+        return "system";
+    }
+
+    /// <summary>Gemmer tema-valget lokalt (kun ordet), så låseskærmen har samme tema næste gang.</summary>
+    public static void SaveThemePreference(string preference)
+    {
+        try
+        {
+            Directory.CreateDirectory(UserConfigDir);
+            File.WriteAllText(ThemeConfigPath, ThemeManager.Normalize(preference), new UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // Valget er gemt krypteret i boksen; den lokale kopi er kun til låseskærmen.
+        }
+    }
+
     /// <summary>
     /// Gemmer en ny sti til boksen, når Ole flytter den. Filen indeholder kun stien, ingen data eller nøgler.
     /// Appen skriver aldrig i registreringsdatabasen.
@@ -34,14 +72,15 @@ public partial class App : Application
         // Ingen crash-dumps eller logfiler: vis en kort besked og afslut.
         DispatcherUnhandledException += (_, args) =>
         {
-            MessageBox.Show("An unexpected error occurred. The app will close now.\n\n" + args.Exception.Message,
-                "VaultNote", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageWindow.ShowWarning(null, "An unexpected error occurred. The app will close now.\n\n" + args.Exception.Message, "VaultNote");
             args.Handled = true;
             Shutdown(1);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, _) => Shutdown(1);
 
         VaultPath = ResolveVaultPath();
+        // Temaet anvendes, før vinduet vises, så både låseskærm og hovedvindue får det rigtige tema.
+        ThemeManager.Apply(ReadThemePreference());
         base.OnStartup(e);
 
         var window = new MainWindow();

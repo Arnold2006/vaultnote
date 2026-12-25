@@ -479,6 +479,32 @@ public class VaultSessionTests
     }
 
     [Fact]
+    public void ThemeSetting_IsEncryptedAndPersisted()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Password))
+        {
+            Assert.Equal("system", s.Theme);
+            s.Theme = "dark";
+            Assert.Equal("dark", s.Theme);
+            s.Theme = "Light"; // store bogstaver og mellemrum accepteres
+            Assert.Equal("light", s.Theme);
+            Assert.Throws<VaultException>(() => s.Theme = "blue");
+            Assert.Equal("light", s.Theme);
+            s.Theme = "dark";
+        }
+
+        // Temaet ligger kun i den krypterede metadata, ikke som klartekst i boksmappen.
+        Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("dark")));
+        Assert.False(DirContainsBytes(t.VaultDir, Encoding.UTF8.GetBytes("theme")));
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Password))
+        {
+            Assert.Equal("dark", s.Theme);
+        }
+    }
+
+    [Fact]
     public void Lock_ClearsKeyAndPlaintext_AndBlocksAccess()
     {
         using var t = new TempVault();
@@ -507,6 +533,8 @@ public class VaultSessionTests
         Assert.Throws<VaultException>(() => s.ExportFile(e.Id, Path.Combine(t.Dir, "x.txt")));
         Assert.Throws<VaultException>(() => { var _ = s.AutoLockSeconds; });
         Assert.Throws<VaultException>(() => s.AutoLockSeconds = 60);
+        Assert.Throws<VaultException>(() => { var _ = s.Theme; });
+        Assert.Throws<VaultException>(() => s.Theme = "dark");
 
         // Lås igen og Dispose er ufarlige.
         s.Lock();

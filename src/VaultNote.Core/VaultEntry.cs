@@ -22,5 +22,9 @@ public sealed class VaultMetadata
 {
     public int Version { get; set; } = 1;
     public int AutoLockSeconds { get; set; } = 300;
+
+    /// <summary>"system", "light" eller "dark". Ligger krypteret sammen med de andre indstillinger.</summary>
+    public string Theme { get; set; } = "system";
+
     public List<VaultEntry> Entries { get; set; } = new();
 }

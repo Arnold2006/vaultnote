@@ -10,6 +10,7 @@ public partial class PromptWindow : Window
     public PromptWindow(string title, string prompt, string initial)
     {
         InitializeComponent();
+        ThemeManager.Attach(this);
         Title = title;
         PromptText.Text = prompt;
         ValueBox.Text = initial;

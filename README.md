@@ -9,6 +9,7 @@ VaultNote is a private, encrypted space for your notes and documents on Windows 
 - Built-in viewers, all in memory: text editor (Ctrl+S to save), image viewer and PDF viewer with zoom (Ctrl + mouse wheel, buttons, fit width, 100 %, fit page).
 - Export a decrypted copy with a save dialog, or drag a file from the vault to Explorer.
 - Change the encryption key (the whole vault is re-encrypted with a new key) and move the vault folder to a new location.
+- Theme: Light, Dark or Follow Windows (default). Choose it in Settings or in the Theme menu. The choice applies to the whole app, including the lock screen and dialogs.
 - Files up to 50 MB. Larger files are rejected with a clear message.
 - English user interface and English installer.
 
@@ -17,7 +18,7 @@ VaultNote is a private, encrypted space for your notes and documents on Windows 
 - **Encryption:** AES-256-GCM per file, 12-byte random nonce from the OS CSPRNG for every encryption, 16-byte authentication tag checked on every read. Metadata (names, folders, sizes, settings) is one encrypted blob. Each object is bound to its random 16-byte identifier through associated data, so files cannot be swapped, truncated or changed without detection.
 - **Keys:** a random 32-byte master key protects the vault. The master key is wrapped by a key derived from the password with Argon2id (64 MiB memory, 3 iterations, 2 lanes, 16-byte random salt per vault). The password and keys are never written to disk and never logged. The master key buffer is zeroed on lock and on close.
 - **On disk:** the vault folder contains only `vault.meta` and `objects/<random>.bin`. No names, no metadata, no plaintext.
-- **Closed room:** no network code, no logging, no temp files, no crash dumps, no registry writes by the app. The app writes only to the vault folder, to `%LOCALAPPDATA%\VaultNote\vaultpath.txt` (the vault path, when the vault is moved) and to export files you choose yourself. The app runs as `asInvoker` (no administrator rights).
+- **Closed room:** no network code, no logging, no temp files, no crash dumps, no registry writes by the app. The app writes only to the vault folder, to `%LOCALAPPDATA%\VaultNote\vaultpath.txt` (the vault path, when the vault is moved), to `%LOCALAPPDATA%\VaultNote\theme.txt` (only the word `system`, `light` or `dark`, so the lock screen has the same theme before the vault is unlocked) and to export files you choose yourself. The app reads the Windows app theme from `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` when Follow Windows is selected; it never writes to the registry. The app runs as `asInvoker` (no administrator rights).
 - **Limits:** plaintext and keys can still reach the Windows pagefile or hibernation file (no `VirtualLock`; use BitLocker), and managed strings cannot be wiped. The full list of findings, fixes and accepted risks is in [AUDIT.md](AUDIT.md).
 
 ## Requirements

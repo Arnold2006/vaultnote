@@ -6,6 +6,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -41,23 +42,23 @@ public partial class MainWindow : Window
     private readonly List<(double Width, double Height)> _pdfPageSizes = new();
 
     // Træk og slip.
-    private static readonly Brush DropHighlightBrush = CreateFrozenBrush(0xD2, 0xE9, 0xDE);
     private TreeViewItem? _dropHighlightItem;
     private Point _dragStartPoint;
     private bool _dragCandidate;
     // Id på det element, der trækkes fra fillisten. Sat kun mens trækket varer (samme proces).
     private string? _internalDragEntryId;
 
-    private static Brush CreateFrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
     public MainWindow()
     {
         InitializeComponent();
+        ThemeManager.Attach(this);
+
+        // Følg Windows-temaet live, når brugeren skifter tema i Windows.
+        SourceInitialized += (_, _) =>
+        {
+            var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            source?.AddHook(WndProc);
+        };
 
         VaultPathText.Text = "Vault: " + App.VaultPath;
 
@@ -94,6 +95,65 @@ public partial class MainWindow : Window
 
     private VaultEntry? SelectedEntry => (ItemsList.SelectedItem as ListBoxItem)?.Tag as VaultEntry;
 
+    // ---------------------------------------------------------------- tema
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WmSettingChange = 0x001A;
+        if (msg == WmSettingChange && ThemeManager.Preference == ThemeManager.FollowSystem)
+        {
+            var area = lParam == IntPtr.Zero ? null : Marshal.PtrToStringUni(lParam);
+            if (area == "ImmersiveColorSet")
+            {
+                Dispatcher.BeginInvoke(new Action(() => ThemeManager.Apply(ThemeManager.FollowSystem)));
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    private void UpdateThemeMenu()
+    {
+        var preference = ThemeManager.Preference;
+        ThemeSystemItem.IsChecked = preference == ThemeManager.FollowSystem;
+        ThemeLightItem.IsChecked = preference == ThemeManager.Light;
+        ThemeDarkItem.IsChecked = preference == ThemeManager.Dark;
+    }
+
+    /// <summary>Henter temaet fra den åbne boks, så valget følger med boksen.</summary>
+    private void SyncThemeFromSession()
+    {
+        if (_session is null || _session.IsLocked) return;
+        var preference = ThemeManager.Normalize(_session.Theme);
+        if (!string.Equals(preference, ThemeManager.Preference, StringComparison.Ordinal))
+        {
+            ThemeManager.Apply(preference);
+            App.SaveThemePreference(preference);
+        }
+        UpdateThemeMenu();
+    }
+
+    private void ThemeMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        TouchActivity();
+        if (_session is null || _session.IsLocked) return;
+        if (sender is not MenuItem { Tag: string tag }) return;
+        var preference = ThemeManager.Normalize(tag);
+        try
+        {
+            _session.Theme = preference;
+        }
+        catch (VaultException ex)
+        {
+            ShowError(ex.Message);
+            UpdateThemeMenu();
+            return;
+        }
+        App.SaveThemePreference(preference);
+        ThemeManager.Apply(preference);
+        UpdateThemeMenu();
+        TouchActivity();
+    }
+
     // ---------------------------------------------------------------- aktivitet og auto-lås
 
     private void Activity_Key(object sender, KeyEventArgs e) => TouchActivity();
@@ -128,6 +188,7 @@ public partial class MainWindow : Window
         MainPanel.Visibility = Visibility.Collapsed;
         LockPanel.Visibility = Visibility.Visible;
         MenuSettings.IsEnabled = false;
+        MenuTheme.IsEnabled = false;
 
         LockPasswordBox.Clear();
         LockConfirmBox.Clear();
@@ -297,6 +358,8 @@ public partial class MainWindow : Window
         MainPanel.Visibility = Visibility.Visible;
         Toolbar.Visibility = Visibility.Visible;
         MenuSettings.IsEnabled = true;
+        MenuTheme.IsEnabled = true;
+        SyncThemeFromSession();
 
         RefreshFolderTree(null);
         CloseViewer();
@@ -375,7 +438,6 @@ public partial class MainWindow : Window
                 Tag = folder.Id,
                 IsExpanded = true,
                 Padding = new Thickness(2, 4, 2, 4),
-                Background = Brushes.Transparent,
                 AllowDrop = true,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
             };
@@ -390,7 +452,6 @@ public partial class MainWindow : Window
             Tag = "",
             IsExpanded = true,
             Padding = new Thickness(2, 4, 2, 4),
-            Background = Brushes.Transparent,
             AllowDrop = true,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
@@ -985,7 +1046,7 @@ public partial class MainWindow : Window
         RefreshItems();
         StatusText.Text = imported + " file(s) imported.";
         if (problems.Count > 0)
-            MessageBox.Show(this, string.Join("\n", problems), "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageWindow.ShowWarning(this, string.Join("\n", problems), "Import");
     }
 
     /// <summary>
@@ -1116,14 +1177,14 @@ public partial class MainWindow : Window
         if (ReferenceEquals(_dropHighlightItem, item)) return;
         ClearDropHighlight();
         _dropHighlightItem = item;
-        item.SetValue(Control.BackgroundProperty, DropHighlightBrush);
+        item.SetValue(Control.BackgroundProperty, ThemeManager.GetBrush("DropHighlight"));
     }
 
     private void ClearDropHighlight()
     {
         if (_dropHighlightItem is null) return;
-        // Tilbage til gennemsigtig baggrund, så hele rækken stadig kan rammes af musen.
-        _dropHighlightItem.SetValue(Control.BackgroundProperty, Brushes.Transparent);
+        // Tilbage til temaets standardbaggrund, så hele rækken stadig kan rammes af musen.
+        _dropHighlightItem.ClearValue(Control.BackgroundProperty);
         _dropHighlightItem = null;
     }
 
@@ -1261,7 +1322,7 @@ public partial class MainWindow : Window
         RefreshItems();
         StatusText.Text = imported + " file(s) imported into " + targetName + ".";
         if (problems.Count > 0)
-            MessageBox.Show(this, string.Join("\n", problems), "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageWindow.ShowWarning(this, string.Join("\n", problems), "Import");
     }
 
     // Træk et element fra fillisten: en fil kan både flyttes til en anden mappe i boksen og
@@ -1426,7 +1487,7 @@ public partial class MainWindow : Window
         var question = entry.IsFolder
             ? "Delete the folder \"" + entry.Name + "\" and everything in it? This cannot be undone."
             : "Delete the file \"" + entry.Name + "\"? This cannot be undone.";
-        if (MessageBox.Show(this, question, "Delete", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (!MessageWindow.Confirm(this, question, "Delete"))
             return;
 
         try
@@ -1472,14 +1533,16 @@ public partial class MainWindow : Window
         window.ShowDialog();
         TouchActivity();
         UpdateAutoLockText();
+        SyncThemeFromSession();
+        UpdateThemeMenu();
         // Stien kan være ændret i indstillingerne (Skift boks-mappe).
         VaultPathText.Text = "Vault: " + App.VaultPath;
         LockPathText.Text = "Vault: " + App.VaultPath;
     }
 
     private void ShowError(string message) =>
-        MessageBox.Show(this, message, "VaultNote", MessageBoxButton.OK, MessageBoxImage.Warning);
+        MessageWindow.ShowWarning(this, message, "VaultNote");
 
     private void ShowInfo(string message) =>
-        MessageBox.Show(this, message, "VaultNote", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageWindow.ShowInfo(this, message, "VaultNote");
 }
