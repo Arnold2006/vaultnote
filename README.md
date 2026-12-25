@@ -31,7 +31,7 @@ VaultNote is a private, encrypted space for your notes and documents on Windows 
 ## What you should do
 
 - Use full-disk encryption: BitLocker (Windows Pro) or VeraCrypt, so the vault and any leftovers in the pagefile or hibernation file are protected when the PC is off or stolen.
-- Turn off hibernation if you do not need it. Run `powercfg /h off` in an administrator command prompt. Hibernation writes all of memory, including open documents, to disk.
+- Turn off hibernation if you do not need it: run `powercfg /h off` in a terminal as administrator, so memory is not written to `hiberfil.sys`. Hibernation writes all of memory, including open documents, to disk.
 - Lock the vault when you leave the PC, and use a long password you do not use elsewhere.
 
 ## Requirements
