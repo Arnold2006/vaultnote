@@ -1,4 +1,4 @@
-# VaultNote 1.3.0 — Security Audit
+# VaultNote 1.3.1 — Security Audit
 
 Date: 2026-12-25
 Scope: `src/VaultNote.Core` (crypto and vault logic), `src/VaultNote.App` (WPF UI, drag and drop, path handling), `src/VaultNote.Installer` (WiX MSI), `app.manifest`, build scripts. Target: Windows 11, .NET 8, per-user run without administrator rights.
@@ -92,6 +92,8 @@ No High-severity findings were found. The encryption design is sound: AES-256-GC
 - **Accepted risk (R5).** `vaultpath.txt` reveals only the vault location, and `theme.txt` reveals only the chosen theme (three fixed words, no names, paths or content). The `VAULTNOTE_VAULT` environment variable is a test/development override; a program running as the same user could set it and point the app to another folder, but such a program already has the user's file access.
 
 ## 8. Installer and uninstall
+
+- File versions: `VaultNote.exe`, `VaultNote.dll` and `VaultNote.Core.dll` all carry the release version as their file version (for example 1.3.1.0). Windows Installer replaces a versioned file only when the new file has a higher file version, so every release must raise the version in both `VaultNote.Core.csproj` and `VaultNote.App.csproj`. This prevents an old Core DLL from surviving an upgrade.
 
 - `app.manifest` sets `requestedExecutionLevel level="asInvoker"`, and the MSI installs the exe without any run-as-admin requirement, so the app runs unelevated and accepts drag and drop from Explorer.
 - The MSI is per-machine x64, installs to `Program Files\VaultNote`, writes `HKLM\SOFTWARE\VaultNote\VaultPath` (path only) and HKCU values as key paths for the Start Menu and Desktop shortcuts. It creates the vault folder in the user's Documents (default `Documents\VaultNote`), where it inherits the normal user profile permissions (user, SYSTEM, Administrators). It does not grant weaker or broader permissions. No password, key or vault content is stored in the registry or in the MSI.
