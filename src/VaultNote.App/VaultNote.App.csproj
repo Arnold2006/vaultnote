@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>VaultNote</AssemblyName>
+    <RootNamespace>VaultNote.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\vaultnote.ico</ApplicationIcon>
+    <Version>1.2.0</Version>
+    <Company>Ole</Company>
+    <Product>VaultNote</Product>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ingen netværksnavnerum i projektet. -->
+    <Using Remove="System.Net.Http" />
+    <!-- Slå .NET-diagnostik fra, så runtime ikke lytter på IPC eller laver dumps. -->
+    <RuntimeHostConfigurationOption Include="System.Runtime.EnableDiagnostics" Value="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VaultNote.Core\VaultNote.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Ikon som WPF-ressource, så vinduerne kan vise det. -->
+    <Resource Include="Assets\vaultnote.ico" />
+  </ItemGroup>
+
+</Project>

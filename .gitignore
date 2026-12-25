@@ -1,0 +1,29 @@
+# Build output
+bin/
+obj/
+dist/
+TestResults/
+*.msi
+*.wixpdb
+*.log
+*.tmp
+*.user
+*.suo
+.vs/
+
+# Vault data and personal settings (never commit)
+vaultpath.txt
+vault.meta
+vault.meta.tmp
+objects/
+**/vault.meta
+**/objects/*.bin
+VaultNote-SmokeTest/
+VaultNoteInstallTest/
+
+# Local temp scripts
+tools/tmp-*
+
+# Freebuff workspace data and chat attachments
+.freebuff/
+.cloud-attachments/

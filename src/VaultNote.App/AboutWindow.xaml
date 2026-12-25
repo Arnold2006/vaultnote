@@ -1,0 +1,22 @@
+<Window x:Class="VaultNote.App.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About VaultNote" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="#F7F6F3" FontFamily="Segoe UI" FontSize="14"
+        Icon="Assets/vaultnote.ico">
+    <StackPanel Margin="26">
+        <StackPanel Orientation="Horizontal">
+            <Image Source="Assets/vaultnote.ico" Width="72" Height="72" VerticalAlignment="Top"/>
+            <StackPanel Margin="16,2,0,0">
+                <TextBlock Text="VaultNote" FontSize="22" FontWeight="SemiBold" Foreground="#25322D"/>
+                <TextBlock x:Name="VersionText" Margin="0,4,0,0" Foreground="#5C6662"/>
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock Margin="0,18,0,0" TextWrapping="Wrap" Foreground="#25322D" LineHeight="21"
+                   Text="VaultNote is a private, encrypted space for your notes and documents. It keeps text files, PDF files and images (jpg and png) inside one folder, the vault folder. All file contents, file names and folder names are encrypted with AES-256, and the key is derived from your password with Argon2id. The key is never saved to disk, and it is cleared from memory when the vault locks. The app works only inside the vault folder. It does not use the network, it writes no logs, and it does not read or write anything outside the vault folder, except the files you choose to import or export yourself."/>
+
+        <Button Content="Close" IsDefault="True" IsCancel="True" Click="Close_Click"
+                Margin="0,20,0,0" HorizontalAlignment="Right" Style="{StaticResource PrimaryButton}"/>
+    </StackPanel>
+</Window>

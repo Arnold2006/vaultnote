@@ -1,0 +1,16 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <OutputName>VaultNoteSetup</OutputName>
+    <OutputType>Package</OutputType>
+    <Platform>x64</Platform>
+    <AppPublishDir Condition="'$(AppPublishDir)' == ''">$(MSBuildProjectDirectory)\..\VaultNote.App\bin\publish</AppPublishDir>
+    <IconFile Condition="'$(IconFile)' == ''">$(MSBuildProjectDirectory)\..\VaultNote.App\Assets\vaultnote.ico</IconFile>
+    <DefineConstants>AppPublishDir=$(AppPublishDir);IconFile=$(IconFile)</DefineConstants>
+    <!-- ICE38 gælder kun komponenter i brugerprofilen med filer. Her oprettes kun en tom boks-mappe (ingen filer). -->
+    <SuppressIces>ICE38</SuppressIces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

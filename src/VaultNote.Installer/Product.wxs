@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package Name="VaultNote"
+           Manufacturer="Ole"
+           Version="1.2.0"
+           UpgradeCode="6B1C0E9A-4F2D-4C7B-9E3A-2D8F5A1C7B44"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes"
+           Language="1033">
+
+    <SummaryInformation Description="Encrypted notes and documents app for Windows 11" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of VaultNote is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- App-ikonet bruges i "Tilføj eller fjern programmer" og i genvejene. -->
+    <Icon Id="VaultNoteIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="VaultNoteIcon" />
+
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+
+    <!-- Programmet installeres i Program Files og indeholder den publicerede app. -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="VaultNote">
+        <Files Include="$(var.AppPublishDir)\**" />
+        <!-- Stien til boksens mappe gemmes i HKLM, så appen (uden administratorrettigheder) kan læse den.
+             Appen skriver aldrig i registreringsdatabasen. -->
+        <Component Id="VaultPathRegistry" Guid="C4D6E2F3-8A5B-4C1D-9E7F-2A3B4C5D6E7F">
+          <RegistryValue Root="HKLM" Key="SOFTWARE\VaultNote" Name="VaultPath" Type="string" Value="[VAULTDIR]" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Boksens mappe. Brugeren vælger den i VaultDirDlg; standard er Dokumenter\VaultNote.
+         På afinstallation fjernes mappen kun, hvis den er tom, så data aldrig slettes. -->
+    <StandardDirectory Id="PersonalFolder">
+      <Directory Id="VAULTDIR" Name="VaultNote">
+        <Component Id="VaultFolderComponent" Guid="A3E5C1D2-7B4F-4A9C-8D6E-1F2A3B4C5D6E">
+          <CreateFolder />
+          <RemoveFolder Id="RemoveVaultFolderIfEmpty" On="uninstall" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Genveje i Start-menuen og på skrivebordet. -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuDir" Name="VaultNote">
+        <Component Id="StartMenuShortcut" Guid="D7E8F9A0-1B2C-4D3E-8F4A-5B6C7D8E9F01">
+          <Shortcut Id="StartMenuShortcut" Name="VaultNote" Description="Encrypted notes and documents app"
+                    Target="[INSTALLFOLDER]VaultNote.exe" WorkingDirectory="INSTALLFOLDER" Icon="VaultNoteIcon" />
+          <RemoveFolder Id="RemoveProgramMenuDir" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="SOFTWARE\VaultNote" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="E8F9A0B1-2C3D-4E4F-9A5B-6C7D8E9F0A12">
+        <Shortcut Id="DesktopShortcut" Name="VaultNote" Description="Encrypted notes and documents app"
+                  Target="[INSTALLFOLDER]VaultNote.exe" WorkingDirectory="INSTALLFOLDER" Icon="VaultNoteIcon" />
+        <RegistryValue Root="HKCU" Key="SOFTWARE\VaultNote" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <!-- Egen dialogsekvens: Velkommen -> Program-mappe -> Boks-mappe -> Klar til installation. -->
+    <UI Id="VaultNoteUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <!-- Dialog til valg af boksens mappe. -->
+      <Dialog Id="VaultDirDlg" Width="370" Height="270" Title="VaultNote Setup">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="Next &gt;" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&lt; Back" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="Vault folder" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Text="Choose where the vault with your encrypted files will be stored." />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+
+        <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="330" Height="34" NoPrefix="yes"
+                 Text="Type or choose a folder for the vault. The app only touches this folder (plus files you import or export yourself)." />
+        <Control Id="Folder" Type="PathEdit" X="20" Y="100" Width="320" Height="18" Property="VAULTDIR" />
+        <Control Id="ChangeFolder" Type="PushButton" X="20" Y="124" Width="80" Height="17" Text="Browse..." />
+      </Dialog>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="3" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="VaultDirDlg" Order="4" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="VaultDirDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="VaultDirDlg" Control="Next" Event="SetTargetPath" Value="VAULTDIR" Order="3" />
+      <Publish Dialog="VaultDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4" />
+      <Publish Dialog="VaultDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="VAULTDIR" Order="1" />
+      <Publish Dialog="VaultDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="VaultDirDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <Property Id="ARPNOMODIFY" Value="1" />
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+    <UIRef Id="VaultNoteUI" />
+  </Package>
+</Wix>
