@@ -35,10 +35,12 @@ public partial class MainWindow : Window
 
     // Zoom i viserne. 1.0 = 100 % (billedets eller PDF-sidens pixler).
     private const double MinZoom = 0.1;
+    private const double MinImageZoom = 0.01;
     private const double MaxZoom = 8.0;
     private double _imageZoom = 1.0;
     private int _imagePixelWidth;
     private int _imagePixelHeight;
+    private bool _imageFitPending;
     private double _pdfZoom = 1.0;
     private bool _pdfFitPending;
     private readonly List<(double Width, double Height)> _pdfPageSizes = new();
@@ -412,6 +414,8 @@ public partial class MainWindow : Window
 
         RefreshFolderTree(null);
         CloseViewer();
+        FolderTitle.Text = "Vault";
+        RefreshItems();
         UpdateAutoLockText();
         StatusText.Text = "The vault is open.";
         TouchActivity();
@@ -635,6 +639,7 @@ public partial class MainWindow : Window
         _pdfPageSizes.Clear();
 
         _imageZoom = 1.0;
+        _imageFitPending = false;
         _imagePixelWidth = 0;
         _imagePixelHeight = 0;
         ImageZoomText.Text = "100 %";
@@ -726,19 +731,16 @@ public partial class MainWindow : Window
             _imagePixelHeight = bitmap.PixelHeight;
             ImageViewer.Source = bitmap;
             _imageZoom = 1.0;
+            _imageFitPending = true;
             ApplyImageZoom();
             ImageViewerPanel.Visibility = Visibility.Visible;
 
-            // Standard: tilpas bredde, hvis billedet er bredere end visningen.
-            _ = Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (_imagePixelWidth <= 0 || ImageViewerPanel.Visibility != Visibility.Visible) return;
-                if (AvailableImageWidth > 0 && _imagePixelWidth > AvailableImageWidth)
-                    FitImageWidth();
-            }), DispatcherPriority.Loaded);
+            // Start with Fit page so the whole image is visible.
+            _ = Dispatcher.BeginInvoke(new Action(RequestImageInitialZoom), DispatcherPriority.Loaded);
         }
         catch (Exception)
         {
+            _imageFitPending = false;
             _imagePixelWidth = 0;
             _imagePixelHeight = 0;
             ShowOtherViewer(entry, "The image could not be shown. The file may be damaged. You can export it.");
@@ -751,10 +753,22 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- zoom: billeder og PDF
 
-    private double AvailableImageWidth => ImageViewerScroll.ViewportWidth > 0
-        ? Math.Max(80, ImageViewerScroll.ViewportWidth - 40) : 0;
-    private double AvailableImageHeight => ImageViewerScroll.ViewportHeight > 0
-        ? Math.Max(80, ImageViewerScroll.ViewportHeight - 40) : 0;
+    private double AvailableImageWidth
+    {
+        get
+        {
+            var viewport = ImageViewerScroll.ViewportWidth > 0 ? ImageViewerScroll.ViewportWidth : ImageViewerScroll.ActualWidth;
+            return viewport > 0 ? Math.Max(80, viewport - 40) : 0;
+        }
+    }
+    private double AvailableImageHeight
+    {
+        get
+        {
+            var viewport = ImageViewerScroll.ViewportHeight > 0 ? ImageViewerScroll.ViewportHeight : ImageViewerScroll.ActualHeight;
+            return viewport > 0 ? Math.Max(80, viewport - 40) : 0;
+        }
+    }
     private double AvailablePdfWidth => PdfScroll.ViewportWidth > 0
         ? Math.Max(80, PdfScroll.ViewportWidth - 60) : 0;
     private double AvailablePdfHeight => PdfScroll.ViewportHeight > 0
@@ -762,6 +776,7 @@ public partial class MainWindow : Window
 
     private void SetImageZoom(double zoom)
     {
+        _imageFitPending = false;
         _imageZoom = zoom;
         ApplyImageZoom();
     }
@@ -769,7 +784,7 @@ public partial class MainWindow : Window
     private void ApplyImageZoom()
     {
         if (_imagePixelWidth <= 0 || _imagePixelHeight <= 0) return;
-        _imageZoom = Math.Clamp(_imageZoom, MinZoom, MaxZoom);
+        _imageZoom = Math.Clamp(_imageZoom, MinImageZoom, MaxZoom);
         ImageViewer.Width = _imagePixelWidth * _imageZoom;
         ImageViewer.Height = _imagePixelHeight * _imageZoom;
         ImageZoomText.Text = Math.Round(_imageZoom * 100) + " %";
@@ -788,6 +803,20 @@ public partial class MainWindow : Window
         var h = AvailableImageHeight;
         if (w <= 0 || h <= 0 || _imagePixelWidth <= 0 || _imagePixelHeight <= 0) return;
         SetImageZoom(Math.Min(w / _imagePixelWidth, h / _imagePixelHeight));
+    }
+
+    private void RequestImageInitialZoom()
+    {
+        if (!_imageFitPending || ImageViewerPanel.Visibility != Visibility.Visible) return;
+        if (_imagePixelWidth <= 0 || _imagePixelHeight <= 0) return;
+        if (AvailableImageWidth <= 0 || AvailableImageHeight <= 0) return;
+        FitImagePage();
+    }
+
+    private void ImageViewerScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_imageFitPending) return;
+        RequestImageInitialZoom();
     }
 
     private void ImageZoomIn_Click(object sender, RoutedEventArgs e) => SetImageZoom(_imageZoom * 1.25);

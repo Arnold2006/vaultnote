@@ -151,7 +151,7 @@
                                 </StackPanel>
                             </Border>
                             <ScrollViewer x:Name="ImageViewerScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                          Background="{DynamicResource ViewerBg}" Padding="16" PreviewMouseWheel="ImageScroll_PreviewMouseWheel">
+                                          Background="{DynamicResource ViewerBg}" Padding="16" PreviewMouseWheel="ImageScroll_PreviewMouseWheel" SizeChanged="ImageViewerScroll_SizeChanged">
                                 <Image x:Name="ImageViewer" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </ScrollViewer>
                         </Grid>
