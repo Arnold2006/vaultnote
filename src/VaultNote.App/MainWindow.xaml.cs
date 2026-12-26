@@ -77,6 +77,19 @@ public partial class MainWindow : Window
         AddHandler(PreviewMouseWheelEvent, new MouseWheelEventHandler(Activity_Mouse), true);
         PreviewKeyDown += Activity_Key;
 
+        // Alle kopierings- og klipveje i editoren (Ctrl+C, Ctrl+X, Ctrl+Insert, Shift+Delete og
+        // WPF-kommandoer) skal gå gennem ClipboardService via vores handlers i stedet for WPF's
+        // indbyggede clipboard-vej, så beskyttelsesformaterne og auto-rydningen altid gælder.
+        void BindEditorCommand(RoutedUICommand command, Action action)
+        {
+            EditorBox.CommandBindings.Add(new CommandBinding(
+                command,
+                (_, e) => { action(); e.Handled = true; },
+                (_, e) => { e.CanExecute = EditorBox.SelectionLength > 0 && _session is not null && !_session.IsLocked; e.Handled = true; }));
+        }
+        BindEditorCommand(ApplicationCommands.Copy, () => CopySelectedText());
+        BindEditorCommand(ApplicationCommands.Cut, CutSelectedText);
+
         ShowLockScreen(detectCreateMode());
     }
 
@@ -206,7 +219,7 @@ public partial class MainWindow : Window
         if (createMode)
         {
             LockTitle.Text = "Create your vault";
-            LockInfo.Text = "Choose an encryption key of at least 8 characters. The key is never stored on disk. If you forget it, the vault contents cannot be recovered.";
+            LockInfo.Text = $"Choose an encryption key of at least {VaultSession.MinPasswordLength} characters. Use a long passphrase; common words and simple patterns are rejected. The key is never stored on disk. If you forget it, the vault contents cannot be recovered.";
             LockConfirmBox.Visibility = Visibility.Visible;
             LockButton.Content = "Create vault";
         }
@@ -271,8 +284,16 @@ public partial class MainWindow : Window
             return;
         }
 
+        var pathProblem = App.GetVaultPathProblem(target);
+        if (pathProblem is not null)
+        {
+            ShowLockError(pathProblem);
+            return;
+        }
+
         var hasVault = VaultSession.VaultExists(target);
-        if (!hasVault && Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+        if (!hasVault && Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target)
+                .Any(e => !string.Equals(Path.GetFileName(e), VaultSession.LockFileName, StringComparison.OrdinalIgnoreCase)))
         {
             ShowLockError("The target folder is not empty. Choose an empty folder, or a folder that already contains a vault.");
             return;
@@ -319,11 +340,6 @@ public partial class MainWindow : Window
         using var password = new LockedBuffer(SecureInput.ReadPassword(LockPasswordBox));
         if (_createMode)
         {
-            if (SecureInput.CharacterCount(password.Bytes) < VaultSession.MinPasswordLength)
-            {
-                ShowLockError($"The password must be at least {VaultSession.MinPasswordLength} characters.");
-                return;
-            }
             using var confirm = new LockedBuffer(SecureInput.ReadPassword(LockConfirmBox));
             if (!SecureInput.FixedTimeEquals(password.Bytes, confirm.Bytes))
             {
@@ -345,6 +361,26 @@ public partial class MainWindow : Window
             try
             {
                 _session = VaultSession.Unlock(App.VaultPath, password.Bytes);
+            }
+            catch (VaultStateException ex)
+            {
+                var question = "The vault is not in the state VaultNote saved last. It may have been restored from an older copy, or the rollback check is missing or changed.\n\n" +
+                    "Open it anyway and accept the current state as the new reference?\n\n" +
+                    "Choose Yes only if you restored a backup yourself.";
+                if (!MessageWindow.Confirm(this, question, "Vault check"))
+                {
+                    ShowLockError(ex.Message);
+                    return;
+                }
+                try
+                {
+                    _session = VaultSession.Unlock(App.VaultPath, password.Bytes, acceptRestoredState: true);
+                }
+                catch (VaultException retryEx)
+                {
+                    ShowLockError(retryEx.Message);
+                    return;
+                }
             }
             catch (VaultException ex)
             {
@@ -400,6 +436,8 @@ public partial class MainWindow : Window
         ItemsList.Items.Clear();
         _suppressItemEvents = false;
         FolderTree.Items.Clear();
+        // Nulstil mappetitlen, så et gammelt mappenavn ikke står der efter næste oplåsning.
+        FolderTitle.Text = "Vault";
         _currentFolderId = null;
 
         ShowLockScreen(false);
@@ -586,6 +624,8 @@ public partial class MainWindow : Window
         _loadingEditor = false;
         TxtTitle.Text = "";
         TxtDirty.Text = "";
+        OtherTitle.Text = "";
+        OtherInfo.Text = "";
 
         ImageViewer.Source = null;
         ImageViewer.Width = double.NaN;
@@ -928,46 +968,41 @@ public partial class MainWindow : Window
 
     private void EditorBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // Copy og Cut håndteres af CommandBindings i konstruktøren, så alle genveje og
+        // kommandoer går gennem ClipboardService. Her er kun gem tilbage.
         if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
         {
             Save_Click(sender, e);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            CopySelectedText();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.X && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            CutSelectedText();
             e.Handled = true;
         }
     }
 
     // ---------------------------------------------------------------- clipboard
 
-    private void CopySelectedText()
+    /// <summary>Kopierer markeringen gennem ClipboardService. Returnerer false, hvis intet blev kopieret.</summary>
+    private bool CopySelectedText()
     {
         var text = EditorBox.SelectedText;
-        if (string.IsNullOrEmpty(text)) return;
+        if (string.IsNullOrEmpty(text)) return false;
         var hwnd = new WindowInteropHelper(this).Handle;
         if (!ClipboardService.CopyText(hwnd, text))
         {
             ShowError("The text could not be copied. The clipboard may be in use by another app.");
-            return;
+            return false;
         }
         ScheduleClipboardClear(text);
         TouchActivity();
         StatusText.Text = _clipboardHash is not null
             ? "Copied. The clipboard is cleared after 30 seconds."
             : "Copied.";
+        return true;
     }
 
     private void CutSelectedText()
     {
         if (EditorBox.SelectedText.Length == 0) return;
-        CopySelectedText();
+        // Slet kun markeringen, hvis kopieringen til clipboarden faktisk lykkedes.
+        if (!CopySelectedText()) return;
         EditorBox.SelectedText = string.Empty;
     }
 
@@ -1179,6 +1214,19 @@ public partial class MainWindow : Window
     {
         if (_session is null) return;
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(dirPath));
+        try
+        {
+            if ((File.GetAttributes(dirPath) & FileAttributes.ReparsePoint) != 0)
+            {
+                problems.Add(name + ": Shortcuts and links are not imported.");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            problems.Add(name + ": The folder could not be read.");
+            return;
+        }
         string folderId;
         try
         {
@@ -1229,6 +1277,11 @@ public partial class MainWindow : Window
         var fileName = Path.GetFileName(path);
         try
         {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            {
+                problems.Add(fileName + ": Shortcuts and links are not imported.");
+                return;
+            }
             // Størrelsen tjekkes før læsning, så store filer afvises pænt.
             var info = new FileInfo(path);
             if (info.Length > VaultSession.MaxPlaintextBytes)

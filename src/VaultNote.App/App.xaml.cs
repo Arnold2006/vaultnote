@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows;
 using Microsoft.Win32;
 using VaultNote.App;
+using VaultNote.Core;
 
 namespace VaultNote.App;
 
@@ -11,8 +12,7 @@ public partial class App : Application
     /// <summary>Stien til boksen. Læses fra miljøvariablen VAULTNOTE_VAULT, den gemte sti eller installationsregistreringen.</summary>
     public static string VaultPath { get; private set; } = "";
 
-    private static string UserConfigDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VaultNote");
+    private static string UserConfigDir => VaultPathPolicy.AppConfigDirectory;
 
     private static string UserConfigPath => Path.Combine(UserConfigDir, "vaultpath.txt");
 
@@ -86,8 +86,51 @@ public partial class App : Application
         ThemeManager.Apply(ReadThemePreference());
         base.OnStartup(e);
 
+        // Advarsel hvis boksstien kommer fra en utryg placering (netværk, link eller appens egen mappe).
+        // Den vises, før hovedvinduet oprettes, så en UNC-sti eller et link ikke læses før advarslen.
+        var concern = VaultPathPolicy.CheckVaultPath(VaultPath);
+        if (concern != VaultPathConcern.None)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            MessageWindow.ShowWarning(null, BuildVaultPathWarning(VaultPath, concern), "Vault folder warning");
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+        }
+
         var window = new MainWindow();
+        MainWindow = window;
         window.Show();
+    }
+
+    /// <summary>Returnerer en fejlbesked, hvis stien ikke må bruges til boksen; ellers null.</summary>
+    public static string? GetVaultPathProblem(string path)
+    {
+        var concern = VaultPathPolicy.CheckVaultPath(path);
+        if ((concern & VaultPathConcern.NetworkShare) != 0)
+            return "The vault folder must be on a local drive, not a network share.";
+        if ((concern & VaultPathConcern.ReparsePoint) != 0)
+            return "The vault folder cannot use a symbolic link or junction.";
+        if ((concern & VaultPathConcern.AppConfigFolder) != 0)
+            return "The vault folder cannot be VaultNote's own settings folder in AppData.";
+        if ((concern & (VaultPathConcern.Invalid | VaultPathConcern.CannotCheck)) != 0)
+            return "Choose a full folder path on a local drive.";
+        return null;
+    }
+
+    private static string BuildVaultPathWarning(string path, VaultPathConcern concern)
+    {
+        var reasons = new List<string>();
+        if ((concern & VaultPathConcern.NetworkShare) != 0)
+            reasons.Add("It is on a network share or UNC path. Another computer or program can supply or change the files in the vault.");
+        if ((concern & VaultPathConcern.ReparsePoint) != 0)
+            reasons.Add("The path goes through a symbolic link or junction, which can point to a different folder than the one shown.");
+        if ((concern & VaultPathConcern.AppConfigFolder) != 0)
+            reasons.Add("It is VaultNote's own settings folder in AppData, which VaultNote uses for its theme, vault path and rollback check files.");
+        if ((concern & VaultPathConcern.Invalid) != 0)
+            reasons.Add("The path is not a valid local folder path.");
+        if ((concern & VaultPathConcern.CannotCheck) != 0)
+            reasons.Add("VaultNote could not check the path.");
+        return "VaultNote will use this vault folder:\n" + path + "\n\n" + string.Join("\n\n", reasons) +
+               "\n\nContinue only if you trust this location. You can change the vault folder in Settings after you unlock the vault.";
     }
 
     private static string ResolveVaultPath()

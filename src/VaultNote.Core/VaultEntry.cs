@@ -35,5 +35,11 @@ public sealed class VaultMetadata
     /// <summary>Brug kun software-rendering, så tekst og billeder ikke sendes til GPU'en.</summary>
     public bool SoftwareRenderingOnly { get; set; } = true;
 
+    /// <summary>Tilfældigt id for boksen. Bruges til at finde rul-tilbage-kontrollen uden for boksmappen.</summary>
+    public string? VaultId { get; set; }
+
+    /// <summary>Stiger ved hver gemning af metadata, så en ældre kopi kan genkendes.</summary>
+    public long Generation { get; set; }
+
     public List<VaultEntry> Entries { get; set; } = new();
 }

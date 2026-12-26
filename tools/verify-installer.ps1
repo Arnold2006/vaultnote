@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Msi = (Resolve-Path $Msi).Path
-$vault = Join-Path $env:PUBLIC 'VaultNoteInstallTest'
+$vault = Join-Path $env:USERPROFILE 'Documents\VaultNoteInstallTest'
 if (Test-Path $vault) { Remove-Item $vault -Recurse -Force }
 
 $log = Join-Path $env:TEMP 'vaultnote-install-test.log'
@@ -24,6 +24,13 @@ function Get-Arp {
 }
 
 Write-Host "MSI: $Msi"
+
+# Ugyldig VAULTDIR (i Windows-mappen) skal afvises, før der oprettes mapper eller skrives registry.
+$badVault = Join-Path $env:WINDIR 'VaultNoteInstallTest'
+$pBad = Start-Process msiexec.exe -ArgumentList @('/i', "`"$Msi`"", '/qn', '/l*v', "`"$log`"", "VAULTDIR=`"$badVault`"") -Wait -PassThru
+Write-Host "Install med ugyldig VAULTDIR (Windows-mappe) exit code: $($pBad.ExitCode) (skal ikke være 0)"
+Write-Host "Ugyldig boksmappe oprettet: $(Test-Path $badVault)"
+
 $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$Msi`"", '/qn', '/l*v', "`"$log`"", "VAULTDIR=`"$vault`"") -Wait -PassThru
 Write-Host "Install exit code: $($p.ExitCode)"
 
@@ -44,6 +51,11 @@ Write-Host "Programmappe findes efter afinstallation: $(Test-Path (Join-Path $en
 Write-Host "Registry findes efter afinstallation: $(Test-Path 'HKLM:\SOFTWARE\VaultNote')"
 Write-Host "Boksmappe findes efter afinstallation (tom): $(Test-Path $vault)"
 Write-Host "Tilføj/fjern-programmer efter: $([bool](Get-Arp))"
+
+$werKey = 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting\ExcludedApplications'
+$werValue = (Get-ItemProperty $werKey -ErrorAction SilentlyContinue).PSObject.Properties['VaultNote.exe']
+Write-Host "WER-ekskludering efter afinstallation: $([bool]$werValue)"
+Write-Host "App-mappe i LOCALAPPDATA efter afinstallation: $(Test-Path (Join-Path $env:LOCALAPPDATA 'VaultNote'))"
 
 if (Test-Path $vault) { Remove-Item $vault -Recurse -Force }
 if (Test-Path $log) { Remove-Item $log -Force }

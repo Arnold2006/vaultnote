@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using VaultNote.Core;
 using Xunit;
 
@@ -25,10 +28,82 @@ public sealed class TempVault : IDisposable
 
 public class VaultSessionTests
 {
-    private const string Password = "RigtigKode123!";
-    private const string NewPassword = "NyKode456#";
+    private const string Password = "RigtigKode123!x";
+    private const string NewPassword = "NyKode456#Langt";
+    private const string LegacyShortPassword = "12345678";
+    private static readonly string AnchorRoot = Path.Combine(Path.GetTempPath(), "VaultNoteTests", "anchors-" + Guid.NewGuid().ToString("N"));
+
+    static VaultSessionTests()
+    {
+        // Hold rul-tilbage-kontrollerne i en midlertidig mappe, så test ikke skriver i brugerprofilen.
+        VaultAnchorStore.RootDirectoryOverride = AnchorRoot;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try { if (Directory.Exists(AnchorRoot)) Directory.Delete(AnchorRoot, true); } catch { /* testoprydning */ }
+        };
+    }
 
     private static byte[] Pw(string value) => Encoding.UTF8.GetBytes(value);
+
+    private static string RunCmd(string arguments)
+    {
+        using var p = Process.Start(new ProcessStartInfo("cmd.exe", "/c " + arguments)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException("cmd failed: " + output.Trim());
+        return output;
+    }
+
+    private static void CreateHardLink(string link, string target) => RunCmd($"mklink /H \"{link}\" \"{target}\"");
+
+    private static void CreateJunction(string link, string target) => RunCmd($"mklink /J \"{link}\" \"{target}\"");
+
+    private static void RemoveJunction(string link)
+    {
+        if (Directory.Exists(link)) RunCmd($"rmdir \"{link}\"");
+    }
+
+    private static void CopyDir(string src, string dst)
+    {
+        Directory.CreateDirectory(dst);
+        foreach (var file in Directory.GetFiles(src))
+            File.Copy(file, Path.Combine(dst, Path.GetFileName(file)), true);
+        foreach (var dir in Directory.GetDirectories(src))
+            CopyDir(dir, Path.Combine(dst, Path.GetFileName(dir)));
+    }
+
+    /// <summary>Skriver metadata om til det gamle format uden vaultId og generation.</summary>
+    private static void StripAnchorFields(string vaultDir)
+    {
+        var metaPath = Path.Combine(vaultDir, VaultSession.MetaFileName);
+        var header = VaultHeader.Read(metaPath);
+        var kek = VaultCrypto.DeriveKey(Pw(Password), header.Salt, header.MemoryKiB, header.Iterations, header.Parallelism);
+        var master = VaultCrypto.Decrypt(kek, header.WrapNonce, header.WrappedKey, VaultCrypto.Aad("VaultNote/wrap/v1"));
+        var json = VaultCrypto.Decrypt(master, header.MetaNonce, header.MetaCipher, VaultCrypto.Aad("VaultNote/meta/v1"));
+        try
+        {
+            var node = JsonNode.Parse(json)!.AsObject();
+            Assert.True(node.Remove("vaultId"));
+            Assert.True(node.Remove("generation"));
+            var legacyJson = JsonSerializer.SerializeToUtf8Bytes(node, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            var (nonce, cipher) = VaultCrypto.Encrypt(master, legacyJson, VaultCrypto.Aad("VaultNote/meta/v1"));
+            header.MetaNonce = nonce;
+            header.MetaCipher = cipher;
+            header.Write(metaPath);
+            CryptographicOperations.ZeroMemory(legacyJson);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(kek);
+            CryptographicOperations.ZeroMemory(master);
+            CryptographicOperations.ZeroMemory(json);
+        }
+    }
 
     private static byte[] Concat(params byte[][] parts)
     {
@@ -46,6 +121,8 @@ public class VaultSessionTests
     {
         foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
         {
+            // Låsefilen er tom og holdes eksklusivt åben af sessionen, så den kan ikke læses her.
+            if (string.Equals(Path.GetFileName(file), VaultSession.LockFileName, StringComparison.OrdinalIgnoreCase)) continue;
             var bytes = File.ReadAllBytes(file);
             if (bytes.AsSpan().IndexOf(needle) >= 0) return true;
         }
@@ -342,6 +419,35 @@ public class VaultSessionTests
 
         // Også ved gem af for meget indhold.
         Assert.Throws<VaultException>(() => s.WriteFileContent(e.Id, tooBig));
+    }
+
+    [Fact]
+    public void OversizedObjectFile_IsRejected_WithoutReadingTheWholeFile()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("lille"));
+        var other = s.ImportFile(null, "other.txt", Encoding.UTF8.GetBytes("ok"));
+        var objectPath = Path.Combine(t.VaultDir, VaultSession.ObjectsDirName, note.ObjectId + ".bin");
+        var maxObjectBytes = VaultSession.MaxPlaintextBytes + VaultCrypto.NonceSize + VaultCrypto.TagSize;
+
+        // En objektfil, der er større end 50 MB + nonce + tag, må ikke læses ind i hukommelsen.
+        using (var fs = new FileStream(objectPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            fs.SetLength(maxObjectBytes + 1);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var ex = Assert.Throws<VaultException>(() => s.ReadFile(note.Id));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Contains("too large", ex.Message);
+        Assert.True(allocated < 1_000_000, "ReadFile allocated " + allocated + " bytes for an oversized object file.");
+
+        // Den overstørrede fil ligger stadig i boksen, og andre filer kan stadig læses.
+        Assert.Equal(maxObjectBytes + 1, new FileInfo(objectPath).Length);
+        Assert.Equal("ok", Encoding.UTF8.GetString(s.ReadFile(other.Id)));
+        s.Lock();
+        using var reopened = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        var reopenedEx = Assert.Throws<VaultException>(() => reopened.ReadFile(note.Id));
+        Assert.Contains("too large", reopenedEx.Message);
+        Assert.Equal("ok", Encoding.UTF8.GetString(reopened.ReadFile(other.Id)));
     }
 
     [Fact]
@@ -680,9 +786,8 @@ public class VaultSessionTests
         Assert.Equal("andet indhold", File.ReadAllText(Path.Combine(busy, "noget.txt")));
         Assert.Equal(1, ObjectFiles(t.VaultDir).Length);
 
-        // En mappe med en anden boks i er også "ikke tom".
+        // En mappe med en fil i er også "ikke tom".
         var other = Path.Combine(t.Dir, "anden-boks");
-        using (VaultSession.Unlock(t.VaultDir, Pw(Password))) { }
         Directory.CreateDirectory(other);
         File.WriteAllBytes(Path.Combine(other, VaultSession.MetaFileName), new byte[] { 1, 2, 3 });
         Assert.Throws<VaultException>(() => s.MoveVaultTo(other));
@@ -734,23 +839,39 @@ public class VaultSessionTests
         static void Patch(byte[] bytes, int offset, int value) =>
             BitConverter.GetBytes(value).CopyTo(bytes, offset);
 
-        // Urímeligt stor hukommelse må afvises med en pæn fejl i stedet for at prøve at allokere den.
-        var huge = (byte[])original.Clone();
-        Patch(huge, memoryOffset, int.MaxValue);
-        File.WriteAllBytes(metaPath, huge);
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        void Reject(string field, int offset, int value)
+        {
+            var patched = (byte[])original.Clone();
+            Patch(patched, offset, value);
+            File.WriteAllBytes(metaPath, patched);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Contains("invalid parameters", ex.Message);
+            Assert.True(allocated < 1_000_000, field + " allocated " + allocated + " bytes before rejection.");
+        }
 
-        // For mange iterationer afvises også.
-        var many = (byte[])original.Clone();
-        Patch(many, iterationsOffset, 100000);
-        File.WriteAllBytes(metaPath, many);
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        // Grænserne er nu 256 MiB, 10 iterationer og 8 lanes. Alt over afvises før Argon2id.
+        Reject("memory over limit", memoryOffset, VaultHeader.MaxMemoryKiB + 1);
+        Reject("memory int.Max", memoryOffset, int.MaxValue);
+        Reject("iterations over limit", iterationsOffset, VaultHeader.MaxIterations + 1);
+        Reject("iterations old maximum", iterationsOffset, 100);
+        Reject("parallelism over limit", parallelismOffset, VaultHeader.MaxParallelism + 1);
+        Reject("parallelism zero", parallelismOffset, 0);
+        // Argon2id kræver mindst 8 KiB hukommelse pr. lane (standard er 2 lanes).
+        Reject("memory below lanes", memoryOffset, 8);
 
-        // Ugyldig parallelitet afvises.
-        var par = (byte[])original.Clone();
-        Patch(par, parallelismOffset, 0);
-        File.WriteAllBytes(metaPath, par);
-        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        // Præcis grænserne (256 MiB, 10 iterationer, 8 lanes) accepteres af header-læsningen;
+        // selve Argon2id køres ikke i denne test.
+        var atLimit = (byte[])original.Clone();
+        Patch(atLimit, memoryOffset, VaultHeader.MaxMemoryKiB);
+        Patch(atLimit, iterationsOffset, VaultHeader.MaxIterations);
+        Patch(atLimit, parallelismOffset, VaultHeader.MaxParallelism);
+        File.WriteAllBytes(metaPath, atLimit);
+        var parsed = VaultHeader.Read(metaPath);
+        Assert.Equal(VaultHeader.MaxMemoryKiB, parsed.MemoryKiB);
+        Assert.Equal(VaultHeader.MaxIterations, parsed.Iterations);
+        Assert.Equal(VaultHeader.MaxParallelism, parsed.Parallelism);
 
         // Den oprindelige header virker stadig.
         File.WriteAllBytes(metaPath, original);
@@ -758,6 +879,83 @@ public class VaultSessionTests
         {
             Assert.Single(s2.GetEntries());
         }
+    }
+
+    [Fact]
+    public void TamperedMetaLength_IsRejected_WithoutLargeAllocation()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password))) { s.ImportFile(null, "a.txt", new byte[] { 1 }); }
+        var metaPath = Path.Combine(t.VaultDir, VaultSession.MetaFileName);
+        var original = File.ReadAllBytes(metaPath);
+        const int metaLenOffset = 100;
+
+        void Reject(string label, byte[] data)
+        {
+            File.WriteAllBytes(metaPath, data);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Contains("damaged", ex.Message);
+            Assert.True(allocated < 1_000_000, label + " allocated " + allocated + " bytes before rejection.");
+        }
+
+        // Over grænsen (32 MiB) på en lille fil: afvises før allokering.
+        var over = (byte[])original.Clone();
+        BitConverter.GetBytes(VaultHeader.MaxMetaCipherBytes + 1).CopyTo(over, metaLenOffset);
+        Reject("metaLen over cap", over);
+
+        // Inden for grænsen, men større end den faktiske fil: afvises før allokering.
+        var mismatch = (byte[])original.Clone();
+        BitConverter.GetBytes(VaultHeader.MaxMetaCipherBytes).CopyTo(mismatch, metaLenOffset);
+        Reject("metaLen larger than file", mismatch);
+
+        // For lille og den gamle værdi på 256 MiB afvises også.
+        var tinyLen = (byte[])original.Clone();
+        BitConverter.GetBytes(VaultCrypto.TagSize - 1).CopyTo(tinyLen, metaLenOffset);
+        Reject("metaLen too small", tinyLen);
+        var oldHuge = (byte[])original.Clone();
+        BitConverter.GetBytes(256 * 1024 * 1024).CopyTo(oldHuge, metaLenOffset);
+        Reject("metaLen 256 MiB", oldHuge);
+
+        // En trunkeret eller forlænget fil afvises, før chifferteksten læses.
+        Reject("truncated file", original.Take(original.Length - 1).ToArray());
+        Reject("appended byte", original.Concat(new byte[] { 0 }).ToArray());
+
+        // Den oprindelige header virker stadig.
+        File.WriteAllBytes(metaPath, original);
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Single(s2.GetEntries());
+    }
+
+    [Fact]
+    public void HugeMetadataFile_IsRejected_WhenPreviousCopyIsRead()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("data"));
+        var metaPath = Path.Combine(t.VaultDir, VaultSession.MetaFileName);
+        var original = File.ReadAllBytes(metaPath);
+
+        using (var fs = new FileStream(metaPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            fs.SetLength(VaultHeader.MaxFileBytes + 1);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var ex = Assert.Throws<VaultException>(() => s.Theme = "dark");
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Contains("too large", ex.Message);
+        Assert.True(allocated < 1_000_000, "Save allocated " + allocated + " bytes for an oversized vault.meta file.");
+        Assert.Equal("system", s.Theme);
+        Assert.Equal("data", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+
+        var cpEx = Assert.Throws<VaultException>(() => s.ChangePassword(Pw(Password), Pw(NewPassword)));
+        Assert.Contains("too large", cpEx.Message);
+
+        // Efter gendannelse af den rigtige fil virker både læsning og en ny gemning igen.
+        File.WriteAllBytes(metaPath, original);
+        Assert.Equal("data", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+        s.Theme = "dark";
+        Assert.Equal("dark", s.Theme);
     }
 
     [Fact]
@@ -902,5 +1100,799 @@ public class VaultSessionTests
         Assert.True(s.IsLocked);
         Assert.All(keyBuffer, b => Assert.Equal(0, b));
         Assert.Null(s.ProtectedKeyBufferForTests);
+    }
+
+    [Fact]
+    public void Rollback_WholeVault_IsDetected_AndCanBeAccepted()
+    {
+        using var t = new TempVault();
+        var snap = Path.Combine(t.Dir, "snapshot");
+        string noteId;
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            noteId = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("version 1")).Id;
+        }
+        CopyDir(t.VaultDir, snap);
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            s.UpdateText(noteId, "version 2");
+            s.ImportFile(null, "secret-new.txt", Encoding.UTF8.GetBytes("new file"));
+        }
+
+        // Gendan hele boksen fra den gamle kopi.
+        Directory.Delete(t.VaultDir, true);
+        CopyDir(snap, t.VaultDir);
+
+        var ex = Assert.Throws<VaultStateException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        Assert.True(ex.IsRollback);
+
+        // Efter udtrykkelig bekræftelse kan den gamle tilstand åbnes og bliver den nye reference.
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password), acceptRestoredState: true))
+        {
+            var e = Assert.Single(s.GetEntries());
+            Assert.Equal("note.txt", e.Name);
+            Assert.Equal("version 1", Encoding.UTF8.GetString(s.ReadFile(e.Id)));
+        }
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            Assert.Single(s.GetEntries());
+        }
+    }
+
+    [Fact]
+    public void Rollback_BeforeRekey_IsDetected_WithOldPassword()
+    {
+        using var t = new TempVault();
+        var snap = Path.Combine(t.Dir, "snapshot");
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("old password data"));
+        }
+        CopyDir(t.VaultDir, snap);
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            s.ChangePassword(Pw(Password), Pw(NewPassword));
+        }
+
+        Directory.Delete(t.VaultDir, true);
+        CopyDir(snap, t.VaultDir);
+
+        // Det gamle kodeord passer til den gamle nøgle, men boksen er ældre end kontrollen.
+        var ex = Assert.Throws<VaultStateException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        Assert.True(ex.IsRollback);
+
+        // Det nye kodeord passer slet ikke til den gamle kopi (almindelig fejl, ikke rul-tilbage).
+        var wrong = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(NewPassword)));
+        Assert.IsType<VaultException>(wrong);
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password), acceptRestoredState: true))
+        {
+            Assert.Equal("old password data", Encoding.UTF8.GetString(s.ReadFile(Assert.Single(s.GetEntries()).Id)));
+        }
+    }
+
+    [Fact]
+    public void MissingOrDamagedAnchor_IsDetected_AndCanBeAccepted()
+    {
+        using var t = new TempVault();
+        string vaultId;
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            vaultId = s.VaultIdForTests!;
+            Assert.Equal(1, s.GenerationForTests);
+            s.ImportFile(null, "a.txt", new byte[] { 1 });
+        }
+
+        var anchorPath = VaultAnchorStore.AnchorPath(vaultId);
+        Assert.True(File.Exists(anchorPath));
+        File.Delete(anchorPath);
+
+        var missing = Assert.Throws<VaultStateException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        Assert.False(missing.IsRollback);
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password), acceptRestoredState: true))
+        {
+            Assert.Single(s.GetEntries());
+        }
+        Assert.True(File.Exists(anchorPath));
+
+        File.WriteAllBytes(anchorPath, new byte[] { 1, 2, 3 });
+        var damaged = Assert.Throws<VaultStateException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        Assert.False(damaged.IsRollback);
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password), acceptRestoredState: true))
+        {
+            Assert.Single(s.GetEntries());
+        }
+    }
+
+    [Fact]
+    public void LegacyVaultWithoutAnchor_IsMigrated_OnUnlock()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("legacy"));
+        }
+
+        StripAnchorFields(t.VaultDir);
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            Assert.NotNull(s.VaultIdForTests);
+            Assert.Equal(1, s.GenerationForTests);
+            Assert.Single(s.GetEntries());
+            Assert.True(File.Exists(VaultAnchorStore.AnchorPath(s.VaultIdForTests!)));
+            var header = VaultHeader.Read(Path.Combine(t.VaultDir, VaultSession.MetaFileName));
+            var fp = VaultAnchorStore.ComputeLegacyFingerprint(header.Salt, header.WrapNonce, header.WrappedKey);
+            Assert.True(File.Exists(VaultAnchorStore.LegacyMarkerPath(fp)));
+        }
+    }
+
+    [Fact]
+    public void LegacySnapshot_RestoredAfterMigration_IsDetected()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("legacy text"));
+        }
+        StripAnchorFields(t.VaultDir);
+        var legacySnap = Path.Combine(t.Dir, "legacy-snapshot");
+        CopyDir(t.VaultDir, legacySnap);
+
+        string migratedId;
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            migratedId = s.VaultIdForTests!;
+            Assert.Equal(1, s.GenerationForTests);
+            s.UpdateText(s.GetEntries().Single().Id, "newer text");
+        }
+
+        Directory.Delete(t.VaultDir, true);
+        CopyDir(legacySnap, t.VaultDir);
+
+        var ex = Assert.Throws<VaultStateException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        Assert.True(ex.IsRollback);
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password), acceptRestoredState: true))
+        {
+            Assert.Equal(migratedId, s.VaultIdForTests);
+            Assert.Equal("legacy text", Encoding.UTF8.GetString(s.ReadFile(Assert.Single(s.GetEntries()).Id)));
+        }
+    }
+
+    [Fact]
+    public void NewerVaultThanAnchor_IsAccepted_AndAnchorUpdated()
+    {
+        using var t = new TempVault();
+        string id, vaultId;
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            id = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("old")).Id;
+            vaultId = s.VaultIdForTests!;
+        }
+        var anchorPath = VaultAnchorStore.AnchorPath(vaultId);
+        var metaPath = Path.Combine(t.VaultDir, VaultSession.MetaFileName);
+        var oldAnchor = File.ReadAllBytes(anchorPath);
+        var oldMeta = File.ReadAllBytes(metaPath);
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            s.UpdateText(id, "newer");
+        }
+
+        // Simulér at kontrolfilen er bagud (for eksempel efter en crash mellem meta og kontrolfil).
+        File.WriteAllBytes(anchorPath, oldAnchor);
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            Assert.Equal("newer", Encoding.UTF8.GetString(s.ReadFile(id)));
+        }
+        // Kontrolfilen er nu opdateret til den nyeste tilstand, så den gamle meta igen afvises.
+        File.WriteAllBytes(metaPath, oldMeta);
+        var ex = Assert.Throws<VaultStateException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+        Assert.True(ex.IsRollback);
+    }
+
+    [Fact]
+    public void AnchorWriteFailure_RestoresMetadata_AndDoesNotLoseVault()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("keep me"));
+        var oldRoot = VaultAnchorStore.RootDirectoryOverride;
+        var blockedRoot = Path.Combine(t.Dir, "anchor-blocked");
+        File.WriteAllText(blockedRoot, "not a directory");
+        try
+        {
+            VaultAnchorStore.RootDirectoryOverride = blockedRoot;
+            var ex = Assert.Throws<VaultException>(() => s.AutoLockSeconds = 60);
+            Assert.Contains("rollback check", ex.Message);
+            Assert.Equal(300, s.AutoLockSeconds);
+            // Metadata og nøgle skal stadig virke, og intet må være slettet.
+            Assert.Equal("keep me", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+        }
+        finally
+        {
+            VaultAnchorStore.RootDirectoryOverride = oldRoot;
+        }
+
+        s.AutoLockSeconds = 60;
+        s.Lock();
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Equal(60, s2.AutoLockSeconds);
+        Assert.Equal("keep me", Encoding.UTF8.GetString(s2.ReadFile(note.Id)));
+    }
+
+    [Fact]
+    public void PasswordPolicy_RejectsWeakAndAcceptsStrongPasswords()
+    {
+        var weak = new[]
+        {
+            "",
+            "kort",
+            "12345678",
+            "RigtigKode123!", // 14 tegn, den gamle testgrænse
+            "password1234567",
+            "qwertyuiopasdfg",
+            "Qwerty2026xyz",
+            "vaultnote123456",
+            "P@ssw0rd!2026xyz",
+            "KØBENHAVN2026xyz",
+            "MyPassword12345",
+            "123456789012345",
+            "12345678901234567890",
+            "aaaaaaaaaaaaaaa",
+            "aaaaaaaaaaaaaab",
+            "abababababababa",
+            "abcabcabcabcabc",
+            "!@#$%!@#$%!@#$%",
+            new string('a', 1025),
+            "Ab1!c" + new string('q', 1020),
+        };
+        foreach (var value in weak)
+        {
+            Assert.Throws<VaultException>(() => VaultSession.ValidatePassword(Pw(value)));
+        }
+
+        var tooLong = Assert.Throws<VaultException>(() => VaultSession.ValidatePassword(Pw("Ab1!c" + new string('q', 1020))));
+        Assert.Contains("at most 1024", tooLong.Message);
+        var invalidUtf8 = new byte[15];
+        Array.Fill(invalidUtf8, (byte)0xFF);
+        Assert.Throws<VaultException>(() => VaultSession.ValidatePassword(invalidUtf8));
+
+        var strong = new[]
+        {
+            Password,
+            NewPassword,
+            "correct horse battery staple",
+            "æøårigtigkode42x",
+            "Træk Ud Af Vinduet 42",
+            "dragonfruit orchard 42",
+            "administrator of my vault 42",
+        };
+        foreach (var value in strong)
+        {
+            VaultSession.ValidatePassword(Pw(value));
+        }
+
+        // Præcis 1024 tegn med mindst 5 forskellige tegn er tilladt.
+        VaultSession.ValidatePassword(Pw("Ab1!c" + new string('q', 1019)));
+    }
+
+    [Fact]
+    public void PasswordPolicy_IsEnforcedOnCreateAndChange()
+    {
+        using var t = new TempVault();
+
+        Assert.Throws<VaultException>(() => VaultSession.Create(t.VaultDir, Pw("password1234567")));
+        Assert.False(VaultSession.VaultExists(t.VaultDir));
+        var shortEx = Assert.Throws<VaultException>(() => VaultSession.Create(t.VaultDir, Pw("RigtigKode123!")));
+        Assert.Contains("at least 15", shortEx.Message);
+
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("policy"));
+        var weakEx = Assert.Throws<VaultException>(() => s.ChangePassword(Pw(Password), Pw("password1234567")));
+        Assert.Contains("too weak", weakEx.Message);
+        Assert.Throws<VaultException>(() => s.ChangePassword(Pw(Password), Pw("RigtigKode123!")));
+        Assert.Single(ObjectFiles(t.VaultDir));
+        Assert.Equal("policy", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+
+        s.ChangePassword(Pw(Password), Pw(NewPassword));
+        s.Lock();
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(NewPassword));
+        Assert.Equal("policy", Encoding.UTF8.GetString(s2.ReadFile(note.Id)));
+    }
+
+    [Fact]
+    public void ExistingShortPassword_StillUnlocks_AndCanBeChanged()
+    {
+        using var t = new TempVault();
+        string id;
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            id = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("old vault")).Id;
+        }
+
+        // Skriv headeren om, så en gammel boks med det korte kodeord 12345678 efterlignes.
+        var metaPath = Path.Combine(t.VaultDir, VaultSession.MetaFileName);
+        var header = VaultHeader.Read(metaPath);
+        var kek = VaultCrypto.DeriveKey(Pw(Password), header.Salt, header.MemoryKiB, header.Iterations, header.Parallelism);
+        var master = VaultCrypto.Decrypt(kek, header.WrapNonce, header.WrappedKey, VaultCrypto.Aad("VaultNote/wrap/v1"));
+        var shortKek = VaultCrypto.DeriveKey(Pw(LegacyShortPassword), header.Salt, header.MemoryKiB, header.Iterations, header.Parallelism);
+        try
+        {
+            var (wrapNonce, wrapped) = VaultCrypto.Encrypt(shortKek, master, VaultCrypto.Aad("VaultNote/wrap/v1"));
+            header.WrapNonce = wrapNonce;
+            header.WrappedKey = wrapped;
+            header.Write(metaPath);
+
+            // Opdatér rul-tilbage-kontrollen, så den passer til den ændrede header (samme metadata).
+            var metaJson = VaultCrypto.Decrypt(master, header.MetaNonce, header.MetaCipher, VaultCrypto.Aad("VaultNote/meta/v1"));
+            try
+            {
+                using var doc = JsonDocument.Parse(metaJson);
+                var vaultId = doc.RootElement.GetProperty("vaultId").GetString()!;
+                var generation = doc.RootElement.GetProperty("generation").GetInt64();
+                VaultAnchorStore.Write(vaultId, generation, SHA256.HashData(File.ReadAllBytes(metaPath)));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(metaJson);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(kek);
+            CryptographicOperations.ZeroMemory(master);
+            CryptographicOperations.ZeroMemory(shortKek);
+        }
+
+        // Det korte kodeord afvises til nye bokse, men den gamle boks kan stadig låses op.
+        Assert.Throws<VaultException>(() => VaultSession.ValidatePassword(Pw(LegacyShortPassword)));
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(LegacyShortPassword)))
+        {
+            Assert.Equal("old vault", Encoding.UTF8.GetString(s.ReadFile(id)));
+            s.ChangePassword(Pw(LegacyShortPassword), Pw(NewPassword));
+        }
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(NewPassword)))
+        {
+            Assert.Equal("old vault", Encoding.UTF8.GetString(s.ReadFile(id)));
+        }
+    }
+
+    [Fact]
+    public void HardLinkedMetadataTemp_DoesNotOverwriteTarget()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("data"));
+        }
+
+        const string victimText = "USER DATA THAT MUST NOT CHANGE";
+        var victim = Path.Combine(t.Dir, "victim-user-file.txt");
+        File.WriteAllText(victim, victimText);
+        // Det gamle, faste temp-navn: en angriber kan anlægge et hardlink her til brugerens fil.
+        var planted = Path.Combine(t.VaultDir, "vault.meta.tmp");
+        CreateHardLink(planted, victim);
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            s.Theme = "dark";
+            Assert.Equal("dark", s.Theme);
+        }
+
+        // Brugerens fil og det plantede link er urørte, og appen har ikke efterladt egne temp-filer.
+        Assert.Equal(victimText, File.ReadAllText(victim));
+        Assert.Equal(victimText, File.ReadAllText(planted));
+        Assert.Equal(new[] { "vault.meta.tmp" }, Directory.GetFiles(t.VaultDir, "*.tmp").Select(Path.GetFileName).ToArray());
+
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Equal("dark", s2.Theme);
+        Assert.Single(s2.GetEntries());
+    }
+
+    [Fact]
+    public void HardLinkedMetadataFile_IsReplaced_WithoutOverwritingTarget()
+    {
+        using var t = new TempVault();
+        string id;
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            id = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("meta hardlink")).Id;
+        }
+
+        using var open = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        const string victimText = "USER DATA META FILE";
+        var victim = Path.Combine(t.Dir, "victim-meta-target.txt");
+        File.WriteAllText(victim, victimText);
+        var metaPath = Path.Combine(t.VaultDir, VaultSession.MetaFileName);
+        File.Delete(metaPath);
+        CreateHardLink(metaPath, victim);
+
+        open.Theme = "dark";
+
+        // Den nye metadata erstatter linket i boksen; brugerens fil skrives der ikke igennem.
+        Assert.Equal(victimText, File.ReadAllText(victim));
+        open.Lock();
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Equal("dark", s2.Theme);
+        Assert.Equal("meta hardlink", Encoding.UTF8.GetString(s2.ReadFile(id)));
+    }
+
+    [Fact]
+    public void ObjectsJunction_IsRejected_OnUnlock_AndNothingIsWrittenOutside()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("data"));
+        }
+
+        var outside = Path.Combine(t.Dir, "outside-objects");
+        Directory.CreateDirectory(outside);
+        var objects = Path.Combine(t.VaultDir, VaultSession.ObjectsDirName);
+        var moved = Path.Combine(t.Dir, "moved-objects");
+        Directory.Move(objects, moved);
+        CreateJunction(objects, outside);
+        try
+        {
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+            Assert.Contains("link or junction", ex.Message);
+            Assert.Empty(Directory.GetFiles(outside));
+        }
+        finally
+        {
+            RemoveJunction(objects);
+        }
+    }
+
+    [Fact]
+    public void ObjectsJunction_IsRejected_DuringOpenSession()
+    {
+        using var t = new TempVault();
+        var outside = Path.Combine(t.Dir, "outside-open");
+        Directory.CreateDirectory(outside);
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("data"));
+
+        var objects = Path.Combine(t.VaultDir, VaultSession.ObjectsDirName);
+        var moved = Path.Combine(t.Dir, "moved-objects");
+
+        // Så længe sessionen er åben, holder appen objects-mappen åben uden delt sletning,
+        // så en angriber ikke kan omdøbe den eller sætte en junction i stedet.
+        Exception? swapError = null;
+        try { Directory.Move(objects, moved); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { swapError = ex; }
+        Assert.NotNull(swapError);
+        Assert.True(Directory.Exists(objects));
+        Assert.False(Directory.Exists(moved));
+        var added = s.ImportFile(null, "b.txt", Encoding.UTF8.GetBytes("inside"));
+        Assert.Equal("inside", Encoding.UTF8.GetString(s.ReadFile(added.Id)));
+        Assert.Equal("data", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+        Assert.Empty(Directory.GetFiles(outside));
+
+        // Efter lås kan mappen udskiftes; næste oplåsning afvises, og intet skrives udenfor.
+        s.Lock();
+        Directory.Move(objects, moved);
+        CreateJunction(objects, outside);
+        try
+        {
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+            Assert.Contains("link or junction", ex.Message);
+            Assert.Empty(Directory.GetFiles(outside));
+        }
+        finally
+        {
+            RemoveJunction(objects);
+        }
+        Directory.Move(moved, objects);
+        using var s2 = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Equal("inside", Encoding.UTF8.GetString(s2.ReadFile(added.Id)));
+    }
+
+    [Fact]
+    public void Create_OnFolderWithObjectsJunction_IsRejected_AndWritesNothing()
+    {
+        using var t = new TempVault();
+        var dir = Path.Combine(t.Dir, "existing");
+        Directory.CreateDirectory(dir);
+        var outside = Path.Combine(t.Dir, "outside-create");
+        Directory.CreateDirectory(outside);
+        var objects = Path.Combine(dir, VaultSession.ObjectsDirName);
+        CreateJunction(objects, outside);
+        try
+        {
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Create(dir, Pw(Password)));
+            Assert.Contains("objects folder", ex.Message);
+            Assert.False(File.Exists(Path.Combine(dir, VaultSession.MetaFileName)));
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+        }
+        finally
+        {
+            RemoveJunction(objects);
+        }
+    }
+
+    [Fact]
+    public void MoveVault_LeavesTmpHardLinkTargetIntact_AndRemovesOldFolder()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("flyt med link"));
+
+        const string victimText = "USER DATA MOVE TARGET";
+        var victim = Path.Combine(t.Dir, "victim-move.txt");
+        File.WriteAllText(victim, victimText);
+        var planted = Path.Combine(t.VaultDir, "vault.meta.tmp");
+        CreateHardLink(planted, victim);
+
+        var target = Path.Combine(t.Dir, "moved-target");
+        s.MoveVaultTo(target);
+
+        Assert.Equal(victimText, File.ReadAllText(victim));
+        Assert.False(Directory.Exists(t.VaultDir));
+        Assert.True(VaultSession.VaultExists(target));
+        s.Lock();
+        using var s2 = VaultSession.Unlock(target, Pw(Password));
+        Assert.Equal("flyt med link", Encoding.UTF8.GetString(s2.ReadFile(note.Id)));
+    }
+
+    [Fact]
+    public void JunctionAsVaultFolder_IsRejected_OnCreateAndUnlock()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", new byte[] { 1 });
+        }
+
+        var link = Path.Combine(t.Dir, "vault-link");
+        CreateJunction(link, t.VaultDir);
+        try
+        {
+            var unlockEx = Assert.Throws<VaultException>(() => VaultSession.Unlock(link, Pw(Password)));
+            Assert.Contains("vault folder is a link or junction", unlockEx.Message);
+            var createEx = Assert.Throws<VaultException>(() => VaultSession.Create(link, Pw(Password)));
+            Assert.Contains("vault folder is a link or junction", createEx.Message);
+        }
+        finally
+        {
+            RemoveJunction(link);
+        }
+
+        var outside = Path.Combine(t.Dir, "outside-new");
+        Directory.CreateDirectory(outside);
+        var newLink = Path.Combine(t.Dir, "new-vault-link");
+        CreateJunction(newLink, outside);
+        try
+        {
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Create(newLink, Pw(Password)));
+            Assert.Contains("vault folder is a link or junction", ex.Message);
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+        }
+        finally
+        {
+            RemoveJunction(newLink);
+        }
+    }
+
+    [Fact]
+    public void MoveVault_RejectsJunctionTarget_AndLeavesVaultUntouched()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("bliv her"));
+
+        var outside = Path.Combine(t.Dir, "outside-target");
+        Directory.CreateDirectory(outside);
+        var target = Path.Combine(t.Dir, "target-link");
+        CreateJunction(target, outside);
+        try
+        {
+            var ex = Assert.Throws<VaultException>(() => s.MoveVaultTo(target));
+            Assert.Contains("link or junction", ex.Message);
+            Assert.True(VaultSession.VaultExists(t.VaultDir));
+            Assert.Equal(t.VaultDir, s.VaultDirectory);
+            Assert.Equal("bliv her", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+        }
+        finally
+        {
+            RemoveJunction(target);
+        }
+    }
+
+    [Fact]
+    public void SecondSession_IsRejected_WhileVaultIsOpen_AndAllowedAfterLock()
+    {
+        using var t = new TempVault();
+        var lockPath = Path.Combine(t.VaultDir, VaultSession.LockFileName);
+        string noteId;
+        using (var open = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            noteId = open.ImportFile(null, "from-a.txt", Encoding.UTF8.GetBytes("A")).Id;
+            Assert.True(File.Exists(lockPath));
+            Assert.Equal(0, new FileInfo(lockPath).Length);
+
+            // En anden session eller et andet program kan ikke åbne den samme boks som skriver.
+            var unlockEx = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+            Assert.Contains("already open", unlockEx.Message);
+            var createEx = Assert.Throws<VaultException>(() => VaultSession.Create(t.VaultDir, Pw(Password)));
+            Assert.Contains("already open", createEx.Message);
+            // Låsen tages før kodeordskontrollen, så et andet kald afvises straks.
+            var wrongEx = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw("ForkertKode123!x")));
+            Assert.Contains("already open", wrongEx.Message);
+
+            // Den åbne session virker uforstyrret.
+            open.ImportFile(null, "from-b.txt", Encoding.UTF8.GetBytes("B"));
+            Assert.Equal(2, open.GetEntries().Count);
+        }
+
+        // Låsefilen forsvinder ved lås, så boksen kan åbnes igen.
+        Assert.False(File.Exists(lockPath));
+        // En fejlet oplåsning frigiver også låsen.
+        Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw("ForkertKode123!x")));
+        Assert.False(File.Exists(lockPath));
+
+        using var reopened = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        var names = reopened.GetEntries().Select(e => e.Name).OrderBy(n => n).ToArray();
+        Assert.Equal(new[] { "from-a.txt", "from-b.txt" }, names);
+        Assert.Equal("A", Encoding.UTF8.GetString(reopened.ReadFile(noteId)));
+        Assert.Equal(2, ObjectFiles(t.VaultDir).Length);
+    }
+
+    [Fact]
+    public async Task ParallelImports_OnOneSession_AllSucceed_WithoutLostUpdatesOrOrphans()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        const int count = 20;
+        var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+        var tasks = Enumerable.Range(0, count).Select(i => Task.Run(() =>
+        {
+            try { s.ImportFile(null, $"race-{i}.txt", Encoding.UTF8.GetBytes("x" + i)); }
+            catch (Exception ex) { errors.Add(ex); }
+        })).ToArray();
+        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Empty(errors);
+
+        Assert.Equal(count, s.GetEntries().Count);
+        Assert.Equal(count, ObjectFiles(t.VaultDir).Length);
+        Assert.Empty(Directory.GetFiles(t.VaultDir, "*.tmp", SearchOption.AllDirectories));
+        s.Lock();
+
+        using var check = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Equal(count, check.GetEntries().Count);
+        Assert.Equal(count, ObjectFiles(t.VaultDir).Length);
+        var ids = check.GetEntries().ToDictionary(e => e.Name, e => e.Id);
+        for (var i = 0; i < count; i++)
+            Assert.Equal("x" + i, Encoding.UTF8.GetString(check.ReadFile(ids[$"race-{i}.txt"])));
+    }
+
+    [Fact]
+    public async Task ParallelFolderCreates_OnOneSession_AllSucceed_WithoutErrors()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+        var tasks = new List<Task>();
+        for (var i = 0; i < 30; i++)
+        {
+            var n = i;
+            tasks.Add(Task.Run(() =>
+            {
+                try { s.CreateFolder(null, "folder-" + n); }
+                catch (Exception ex) { errors.Add(ex); }
+            }));
+        }
+        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Empty(errors);
+        Assert.Equal(30, s.GetEntries().Count(e => e.IsFolder));
+        s.Lock();
+        using var check = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Equal(30, check.GetEntries().Count(e => e.IsFolder));
+    }
+
+    [Fact]
+    public void MoveVault_TransfersExclusiveLock_ToNewFolder()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("flyt med lås"));
+
+        var target = Path.Combine(t.Dir, "target-with-lock");
+        s.MoveVaultTo(target);
+
+        Assert.False(Directory.Exists(t.VaultDir));
+        Assert.True(File.Exists(Path.Combine(target, VaultSession.LockFileName)));
+        Assert.False(File.Exists(Path.Combine(t.VaultDir, VaultSession.LockFileName)));
+        var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(target, Pw(Password)));
+        Assert.Contains("already open", ex.Message);
+        Assert.Equal("flyt med lås", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+
+        s.Lock();
+        Assert.False(File.Exists(Path.Combine(target, VaultSession.LockFileName)));
+        using var s2 = VaultSession.Unlock(target, Pw(Password));
+        Assert.Equal("flyt med lås", Encoding.UTF8.GetString(s2.ReadFile(note.Id)));
+    }
+
+    [Fact]
+    public void LockFileJunction_IsRejected_AndNothingIsWrittenOutside()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", new byte[] { 1 });
+        }
+
+        var outside = Path.Combine(t.Dir, "outside-lock");
+        Directory.CreateDirectory(outside);
+        var lockPath = Path.Combine(t.VaultDir, VaultSession.LockFileName);
+        CreateJunction(lockPath, outside);
+        try
+        {
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+            Assert.Contains("lock file is a link or junction", ex.Message);
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+
+            // Også et nyt create-kald afvises, og der skrives intet udenfor.
+            var createEx = Assert.Throws<VaultException>(() => VaultSession.Create(t.VaultDir, Pw(Password)));
+            Assert.Contains("lock file is a link or junction", createEx.Message);
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+        }
+        finally
+        {
+            RemoveJunction(lockPath);
+        }
+
+        using var reopened = VaultSession.Unlock(t.VaultDir, Pw(Password));
+        Assert.Single(reopened.GetEntries());
+    }
+
+    [Fact]
+    public void StaleLockFile_IsReusedAndRemoved()
+    {
+        using var t = new TempVault();
+        using (var s = VaultSession.Create(t.VaultDir, Pw(Password)))
+        {
+            s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("data"));
+        }
+
+        var lockPath = Path.Combine(t.VaultDir, VaultSession.LockFileName);
+        File.WriteAllBytes(lockPath, Array.Empty<byte>());
+        Assert.True(File.Exists(lockPath));
+
+        using (var s = VaultSession.Unlock(t.VaultDir, Pw(Password)))
+        {
+            Assert.True(File.Exists(lockPath));
+            Assert.Equal(0, new FileInfo(lockPath).Length);
+            var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(t.VaultDir, Pw(Password)));
+            Assert.Contains("already open", ex.Message);
+        }
+        Assert.False(File.Exists(lockPath));
+    }
+
+    [Fact]
+    public void MoveVault_AcceptsTargetWithOnlyStaleLockFile()
+    {
+        using var t = new TempVault();
+        using var s = VaultSession.Create(t.VaultDir, Pw(Password));
+        var note = s.ImportFile(null, "note.txt", Encoding.UTF8.GetBytes("flyt"));
+        var target = Path.Combine(t.Dir, "target-stale-lock");
+        Directory.CreateDirectory(target);
+        File.WriteAllBytes(Path.Combine(target, VaultSession.LockFileName), Array.Empty<byte>());
+
+        s.MoveVaultTo(target);
+
+        Assert.False(Directory.Exists(t.VaultDir));
+        Assert.True(File.Exists(Path.Combine(target, VaultSession.LockFileName)));
+        Assert.Equal("flyt", Encoding.UTF8.GetString(s.ReadFile(note.Id)));
+        var ex = Assert.Throws<VaultException>(() => VaultSession.Unlock(target, Pw(Password)));
+        Assert.Contains("already open", ex.Message);
+        s.Lock();
+        Assert.False(File.Exists(Path.Combine(target, VaultSession.LockFileName)));
+        using var s2 = VaultSession.Unlock(target, Pw(Password));
+        Assert.Equal("flyt", Encoding.UTF8.GetString(s2.ReadFile(note.Id)));
     }
 }

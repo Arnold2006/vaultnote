@@ -51,6 +51,8 @@ public partial class SettingsWindow : Window
         SoftwareRenderingBox.IsChecked = _session.SoftwareRenderingOnly;
         _loadingSecurity = false;
 
+        NewPasswordHint.Text = $"New password (at least {VaultSession.MinPasswordLength} characters, no common words or simple patterns)";
+
         foreach (var option in AutoLockOptions)
             AutoLockBox.Items.Add(option.Label);
 
@@ -168,7 +170,15 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+        var pathProblem = App.GetVaultPathProblem(target);
+        if (pathProblem is not null)
+        {
+            ShowFolderMessage(pathProblem, success: false);
+            return;
+        }
+
+        if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target)
+                .Any(e => !string.Equals(Path.GetFileName(e), VaultSession.LockFileName, StringComparison.OrdinalIgnoreCase)))
         {
             ShowFolderMessage("The target folder is not empty. Choose an empty folder (or a new folder).", success: false);
             return;
@@ -230,11 +240,6 @@ public partial class SettingsWindow : Window
         using var next = new LockedBuffer(SecureInput.ReadPassword(NewBox));
         using var confirm = new LockedBuffer(SecureInput.ReadPassword(ConfirmBox));
 
-        if (SecureInput.CharacterCount(next.Bytes) < VaultSession.MinPasswordLength)
-        {
-            ShowMessage($"The new password must be at least {VaultSession.MinPasswordLength} characters.", success: false);
-            return;
-        }
         if (!SecureInput.FixedTimeEquals(next.Bytes, confirm.Bytes))
         {
             ShowMessage("The two new passwords do not match.", success: false);

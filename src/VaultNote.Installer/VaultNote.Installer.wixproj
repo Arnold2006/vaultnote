@@ -5,7 +5,8 @@
     <Platform>x64</Platform>
     <AppPublishDir Condition="'$(AppPublishDir)' == ''">$(MSBuildProjectDirectory)\..\VaultNote.App\bin\publish</AppPublishDir>
     <IconFile Condition="'$(IconFile)' == ''">$(MSBuildProjectDirectory)\..\VaultNote.App\Assets\vaultnote.ico</IconFile>
-    <DefineConstants>AppPublishDir=$(AppPublishDir);IconFile=$(IconFile)</DefineConstants>
+    <CustomActionFile Condition="'$(CustomActionFile)' == ''">$(MSBuildProjectDirectory)\..\VaultNote.Installer.CustomActions\bin\$(Configuration)\net48\VaultNote.Installer.CustomActions.CA.dll</CustomActionFile>
+    <DefineConstants>AppPublishDir=$(AppPublishDir);IconFile=$(IconFile);CustomActionFile=$(CustomActionFile)</DefineConstants>
     <!-- ICE38 gælder kun komponenter i brugerprofilen med filer. Her oprettes kun en tom boks-mappe (ingen filer). -->
     <SuppressIces>ICE38</SuppressIces>
   </PropertyGroup>
@@ -13,4 +14,12 @@
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
   </ItemGroup>
+
+  <!-- Byg custom action-DLL'en før MSI'en, så wixproj også kan bygges alene. -->
+  <Target Name="BuildCustomActions" BeforeTargets="BeforeBuild">
+    <MSBuild Projects="$(MSBuildProjectDirectory)\..\VaultNote.Installer.CustomActions\VaultNote.Installer.CustomActions.csproj"
+             Targets="Restore" Properties="Configuration=$(Configuration)" />
+    <MSBuild Projects="$(MSBuildProjectDirectory)\..\VaultNote.Installer.CustomActions\VaultNote.Installer.CustomActions.csproj"
+             Targets="Build" Properties="Configuration=$(Configuration)" />
+  </Target>
 </Project>
