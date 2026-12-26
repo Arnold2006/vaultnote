@@ -3,7 +3,7 @@
 
   <Package Name="VaultNote"
            Manufacturer="Ole"
-           Version="1.4.3"
+           Version="1.4.4"
            UpgradeCode="6B1C0E9A-4F2D-4C7B-9E3A-2D8F5A1C7B44"
            Scope="perMachine"
            InstallerVersion="500"
