@@ -753,22 +753,10 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- zoom: billeder og PDF
 
-    private double AvailableImageWidth
-    {
-        get
-        {
-            var viewport = ImageViewerScroll.ViewportWidth > 0 ? ImageViewerScroll.ViewportWidth : ImageViewerScroll.ActualWidth;
-            return viewport > 0 ? Math.Max(80, viewport - 40) : 0;
-        }
-    }
-    private double AvailableImageHeight
-    {
-        get
-        {
-            var viewport = ImageViewerScroll.ViewportHeight > 0 ? ImageViewerScroll.ViewportHeight : ImageViewerScroll.ActualHeight;
-            return viewport > 0 ? Math.Max(80, viewport - 40) : 0;
-        }
-    }
+    private double AvailableImageWidth => ImageViewerScroll.ViewportWidth > 0
+        ? Math.Max(80, ImageViewerScroll.ViewportWidth - 40) : 0;
+    private double AvailableImageHeight => ImageViewerScroll.ViewportHeight > 0
+        ? Math.Max(80, ImageViewerScroll.ViewportHeight - 40) : 0;
     private double AvailablePdfWidth => PdfScroll.ViewportWidth > 0
         ? Math.Max(80, PdfScroll.ViewportWidth - 60) : 0;
     private double AvailablePdfHeight => PdfScroll.ViewportHeight > 0
