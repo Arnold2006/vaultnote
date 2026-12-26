@@ -11,7 +11,7 @@
     <RootNamespace>VaultNote.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\vaultnote.ico</ApplicationIcon>
-    <Version>1.4.2</Version>
+    <Version>1.4.3</Version>
     <Company>Ole</Company>
     <Product>VaultNote</Product>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

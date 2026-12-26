@@ -11,7 +11,7 @@ public partial class AboutWindow : Window
         AppSecurity.Attach(this);
 
         var version = typeof(AboutWindow).Assembly.GetName().Version;
-        VersionText.Text = "Version " + (version is null ? "1.4.2" : version.ToString(3));
+        VersionText.Text = "Version " + (version is null ? "1.4.3" : version.ToString(3));
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

@@ -103,7 +103,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
                     <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
-                               Text="It stores only its theme, vault path and rollback check files locally, plus a Windows Error Reporting exclusion in your user registry."/>
+                               Text="Besides the vault folder and files you choose, it stores only its theme, vault path and rollback check files locally, plus a Windows Error Reporting exclusion in your user registry."/>
                 </Grid>
 
                 <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,16,0,0"/>
