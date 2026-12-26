@@ -1,26 +1,147 @@
 <Window x:Class="VaultNote.App.AboutWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="About VaultNote" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        Title="About VaultNote" Width="520" MaxHeight="820" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBg}" Foreground="{DynamicResource TextPrimary}"
         FontFamily="Segoe UI" FontSize="14" Icon="Assets/vaultnote.ico">
-    <StackPanel Margin="26">
-        <StackPanel Orientation="Horizontal">
-            <Image Source="Assets/vaultnote.ico" Width="72" Height="72" VerticalAlignment="Top"/>
-            <StackPanel Margin="16,2,0,0">
-                <TextBlock Text="VaultNote" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                <TextBlock x:Name="VersionText" Margin="0,4,0,0" Foreground="{DynamicResource TextSecondary}"/>
+    <Window.Resources>
+        <Style x:Key="SectionHeading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,14,0,0"/>
+        </Style>
+        <Style x:Key="BodyText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="19"/>
+        </Style>
+        <Style x:Key="BulletMark" TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
+            <Setter Property="Text" Value="•"/>
+        </Style>
+        <Style x:Key="BulletRow" TargetType="Grid">
+            <Setter Property="Margin" Value="0,6,0,0"/>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="26,24,26,12">
+                <StackPanel Orientation="Horizontal">
+                    <Image Source="Assets/vaultnote.ico" Width="72" Height="72" VerticalAlignment="Top"/>
+                    <StackPanel Margin="16,2,0,0">
+                        <TextBlock Text="VaultNote" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                        <TextBlock x:Name="VersionText" Margin="0,4,0,0" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"
+                                   Text="Private, encrypted notes and documents in one vault folder."/>
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock Style="{StaticResource SectionHeading}" Margin="0,20,0,0" Foreground="{DynamicResource TextPrimary}"
+                           Text="Encryption and limits"/>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="Contents, file names and folder names are encrypted with AES-256-GCM; the key comes from your password with Argon2id and is never saved to disk."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="New passwords need 15 to 1024 characters; common words and simple patterns are rejected. Older shorter passwords still unlock and can be changed in Settings."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="Objects over 50 MB are rejected before loading. vault.meta KDF fields above 256 MiB, 10 iterations or 8 lanes, metadata over 32 MiB, and length mismatches are rejected before Argon2id or a large allocation; other header changes make the correct password fail."/>
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,16,0,0"/>
+
+                <TextBlock Style="{StaticResource SectionHeading}" Foreground="{DynamicResource TextPrimary}"
+                           Text="Vault folder"/>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="Only one window or program can open a vault at once; calls run one at a time, and the lock file is removed on lock."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="Links and junctions are refused in the vault folder, vault.meta, objects and move targets, and skipped on import. Hard links look like normal files; random-named temp files replace the target instead of writing through a hard link."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="The rollback check warns on a vault restored from an older copy (with the old password if it predates a key change), but not if the check file was restored too. Write access can still change or delete vault files; encryption detects changes."/>
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,16,0,0"/>
+
+                <TextBlock Style="{StaticResource SectionHeading}" Foreground="{DynamicResource TextPrimary}"
+                           Text="Memory and privacy"/>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="On lock, key and password bytes are cleared. Document text, file and folder names in lists, and images in viewers cannot be wiped and can stay until the app closes or memory is reused."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="Copied text stays out of clipboard history and can be cleared after 30 seconds. Windows are hidden from screen capture. The app uses no network and writes no logs."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="It stores only its theme, vault path and rollback check files locally, plus a Windows Error Reporting exclusion in your user registry."/>
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,16,0,0"/>
+
+                <TextBlock Style="{StaticResource SectionHeading}" Foreground="{DynamicResource TextPrimary}"
+                           Text="Paths and installer"/>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="At startup it warns if the vault folder is a network share or UNC path, goes through a link or junction, or is VaultNote's AppData folder; Settings refuses to move it there. A parent folder linked after startup is not stopped by session checks."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="The installer accepts only a local folder below the drive root, outside Windows, Program Files, ProgramData and VaultNote's AppData. Uninstall removes its theme, path and rollback check files for the running user, plus its Windows Error Reporting exclusion."/>
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,16,0,0"/>
+
+                <TextBlock Style="{StaticResource SectionHeading}" Foreground="{DynamicResource TextPrimary}"
+                           Text="Protect your data"/>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="Turn off hibernation with powercfg /h off in a terminal as administrator, so memory is not written to hiberfil.sys."/>
+                </Grid>
+                <Grid Style="{StaticResource BulletRow}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource BulletMark}" Foreground="{DynamicResource TextSecondary}"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondary}"
+                               Text="Use full-disk encryption (BitLocker or VeraCrypt) on the disk."/>
+                </Grid>
             </StackPanel>
-        </StackPanel>
-
-        <TextBlock Margin="0,18,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" LineHeight="21"
-                   Text="VaultNote is a private, encrypted space for your notes and documents. It keeps text files, PDF files and images (jpg and png) inside one vault folder. All file contents, file names and folder names are encrypted with AES-256, and the key is derived from your password with Argon2id. New passwords must have 15 to 1024 characters, and common words and simple patterns are rejected. The key is never saved to disk. When the vault locks, the key and password bytes are cleared from memory. Text shown in the editor, file and folder names in the lists, and images in the viewer cannot be wiped from memory; they can stay until the app closes or the memory is reused. The app keeps copied text out of the clipboard history, hides its windows from screen capture, uses no network and writes no logs. It works with the vault folder and the files you choose; besides that it stores only its own theme, vault path and rollback check files locally and asks Windows Error Reporting to exclude VaultNote in the current user's registry. The rollback check warns when the vault folder is restored from an older copy (with the old password, if the copy is from before a key change); it cannot help if the check file was restored too. VaultNote refuses vault folders, meta files and object folders that are symbolic links or junctions, refuses to move the vault into a symbolic link or junction, and does not import shortcuts or links; hard-linked files look like normal files. Its temp files get new random names and replace the target instead of writing through an existing hard link. Only one session can have the vault open at a time: another VaultNote window or another program that uses VaultNote on the same vault folder is refused until the vault locks, and calls on one open vault are handled one at a time so edits are not lost. The empty vault.lock file that holds this lock is removed when the vault locks. Before an object file is read, its size is checked against the 50 MB limit plus the 12-byte nonce and 16-byte tag; a larger object file is rejected before it is loaded into memory. The unauthenticated KDF and metadata length fields in vault.meta are bounded (at most 256 MiB memory, 10 iterations, 8 lanes and 32 MiB metadata, and the metadata length must match the file size); a modified header is rejected before Argon2id runs and before a large buffer is allocated. At startup the app warns if the vault folder is on a network share or UNC path, goes through a symbolic link or junction, or is inside VaultNote's own AppData folder; Settings refuses to move the vault to such a folder. The installer accepts only a local folder below the drive root, outside Windows, Program Files, ProgramData and VaultNote's own AppData folder, and on uninstall it removes its theme, vault path and rollback check files for the user who runs the uninstall and its Windows Error Reporting exclusion."/>
-
-        <TextBlock Margin="0,16,0,0" Text="Protect your data" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" LineHeight="21"
-                   Text="Turn off hibernation with powercfg /h off in a terminal as administrator, so memory is not written to hiberfil.sys. Use full-disk encryption (BitLocker or VeraCrypt) on the disk."/>
-
-        <Button Content="Close" IsDefault="True" IsCancel="True" Click="Close_Click"
-                Margin="0,20,0,0" HorizontalAlignment="Right" Style="{StaticResource PrimaryButton}"/>
-    </StackPanel>
+        </ScrollViewer>
+        <Button Grid.Row="1" Content="Close" IsDefault="True" IsCancel="True" Click="Close_Click"
+                Margin="26,0,26,20" HorizontalAlignment="Right" Style="{StaticResource PrimaryButton}"/>
+    </Grid>
 </Window>
